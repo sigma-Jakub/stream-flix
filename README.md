@@ -24,6 +24,10 @@ The first start might take some time, because images and dependencies are
 downloaded. Run the same command again after pulling new code, so the images
 are rebuilt with the latest version.
 
+This does not update a database that already exists. If the new code changed
+anything in `database/init`, reset the database first (see
+[Reset the database](#reset-the-database)).
+
 When everything is running, open http://localhost:3000
 
 Check the status of the containers with:
@@ -44,14 +48,30 @@ This stops and removes the containers. The database data is kept.
 
 ```powershell
 docker compose down -v
+docker compose up -d --build
 ```
 
-This also deletes the database volume, so all data is removed. On the next
-start, the scripts in `database/init` run again and the database is filled
-with the original test data.
+`down -v` also deletes the database volume, so all data is removed. On the
+next start, the scripts in `database/init` run again and build the database
+from scratch.
 
-Use this after the SQL scripts in `database/init` have changed, or to get the
-original test data back.
+The scripts in `database/init` only run when the database volume is empty.
+A database that already exists is never updated. So after pulling a change to
+these scripts (a new table, view, procedure or trigger), everyone has to reset
+the database once. Otherwise your local database still has the old version.
+
+Use it as well to get a clean database back, for example after testing.
+
+## Adding SQL scripts
+
+- The scripts in `database/init` run once, in alphabetical order, with the
+  root account. The number in front of the name sets the order, for example
+  `01_schema.sql` before `02_views.sql`.
+- A script can only use tables, views and procedures from scripts with a
+  lower number.
+- If one script fails, the database container stops and `docker compose up`
+  fails. Reset the database and start it again to test every change before
+  opening a pull request.
 
 ## Ports
 
