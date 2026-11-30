@@ -55,7 +55,6 @@ BEGIN
           AND episode.is_available = TRUE;
 
         -- count the available episodes completed by this profile
-        -- DISTINCT counts an episode once, even if it was watched many times
         SELECT COUNT(DISTINCT episode.id)
         INTO completed_count
         FROM episode
@@ -146,5 +145,4 @@ BEGIN
     END IF;
 END$$
 
--- use normal semicolons again
 DELIMITER ;
