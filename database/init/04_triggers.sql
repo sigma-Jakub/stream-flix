@@ -87,7 +87,13 @@ BEGIN
     DECLARE series_title_id INT;
     DECLARE episode_count INT;
     DECLARE completed_count INT;
-    IF NEW.is_completed = TRUE AND NEW.film_id IS NOT NULL THEN
+
+    -- only run when this session changes from unfinished to completed
+    IF OLD.is_completed = FALSE
+       AND NEW.is_completed = TRUE
+       AND NEW.film_id IS NOT NULL THEN
+
+        -- only remove the film from the profile that completed it
         DELETE FROM watch_list
         WHERE profile_id = NEW.profile_id
           AND title_id = (
@@ -95,7 +101,11 @@ BEGIN
               FROM film
               WHERE id = NEW.film_id
           );
-    ELSEIF NEW.is_completed = TRUE AND NEW.episode_id IS NOT NULL THEN
+
+    ELSEIF OLD.is_completed = FALSE
+       AND NEW.is_completed = TRUE
+       AND NEW.episode_id IS NOT NULL THEN
+
         -- find the series and its title through the episode's season
         SELECT season.series_id, series.title_id
         INTO series_to_check, series_title_id
@@ -114,7 +124,7 @@ BEGIN
           AND episode.is_available = TRUE;
 
         -- count the available episodes completed by this profile
-        -- DISTINCT counts an episode once, even if it was watched many times
+        -- DISTINCT counts each episode once, even if it was watched many times
         SELECT COUNT(DISTINCT episode.id)
         INTO completed_count
         FROM episode
@@ -126,7 +136,7 @@ BEGIN
           AND viewing_session.profile_id = NEW.profile_id
           AND viewing_session.is_completed = TRUE;
 
-        -- only remove the series when all its available episodes are completed
+        -- only remove the series when all available episodes are completed
         -- a series with no available episodes is not counted as watched
         IF episode_count > 0 AND completed_count = episode_count THEN
             DELETE FROM watch_list
