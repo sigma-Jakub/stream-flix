@@ -1,0 +1,50 @@
+package com.streamflix.api.auth;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+
+@Configuration
+public class SecurityConfig
+{
+    private static final String[] OPEN_PATHS = {
+            "/actuator/health",
+            "/error"
+    };
+
+    private static final String[] GET_OPEN_PATHS = {
+            "/v1/subscriptions/plans"
+    };
+
+    private static final String[] POST_OPEN_PATHS = {
+            "/v1/auth/registrations",
+            "/v1/auth/verifications",
+            "/v1/auth/tokens",
+            "/v1/auth/password-recoveries",
+            "/v1/auth/password-resets",
+    };
+
+    @Bean
+    public SecurityFilterChain appChain(HttpSecurity http)
+    {
+        http
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.POST, POST_OPEN_PATHS).permitAll()
+                        .requestMatchers(HttpMethod.GET, GET_OPEN_PATHS).permitAll()
+                        .requestMatchers(OPEN_PATHS).permitAll()
+                        .anyRequest().authenticated())
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+
+        return http.build();
+    }
+
+}
