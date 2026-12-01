@@ -1,0 +1,3470 @@
+openapi: 3.2.0
+info:
+  title: StreamFlix API
+  version: 1.0.0
+  description: |-
+    REST API of StreamFlix, generated from the corrected endpoint list (Streamflix_Endpoints.docx).
+
+    Roles: Public needs no token. AH (account holder, token role ACCOUNT_HOLDER) and CM (content manager, token role CONTENT_MANAGER) need a bearer token from A3. The extension x-roles on each operation lists the allowed roles.
+
+    Data formats: every request and response body is available as JSON or XML. Choose with Content-Type and Accept. Without Accept, or with Accept */*, the response is JSON. An unsupported Content-Type returns 415 and an Accept that lists neither format returns 406; both are returned as JSON. XML mapping: root element named after the object, camelCase child elements, no attributes, arrays as a wrapper element with repeated item children, null values left out.
+
+    Errors: every error uses the Error object (section 1.4). Unexpected server errors return 500 in the same body and are not listed per operation.
+
+    Ownership: a resource of another account returns 404, the same as a resource that does not exist.
+
+    Payment block: an account blocked after a failed payment can still log in and pay (Y3). The block returns 403 only on T6 and V1.
+
+    Paging: page starts at 0, default size 20, maximum size 100.
+servers:
+- url: https://{host}/api/v1
+  description: Production (HTTPS only)
+  variables:
+    host:
+      default: streamflix.example
+- url: http://localhost:8080/api/v1
+  description: Local Docker demo (HTTP)
+security:
+- bearerAuth: []
+tags:
+- name: Auth
+  description: Registration, activation, login and password recovery (section 2)
+- name: Profiles
+  description: Profiles and preferences (section 3)
+- name: Reference data
+  description: Fixed age classifications, viewing guidelines and genres (section 3.1)
+- name: Titles
+  description: Catalogue titles (section 4.1)
+- name: Seasons
+  description: Seasons of a series (section 4.2)
+- name: Episodes
+  description: Episodes of a season (section 4.3)
+- name: Watch list
+  description: Saved titles per profile (section 5)
+- name: Viewings
+  description: Viewing history per profile (section 6)
+- name: Subscriptions
+  description: Plans, trial and paid subscriptions (section 7)
+- name: Payments
+  description: Payments and retries (section 8)
+- name: Invitations
+  description: Invitation links and acceptance (section 9)
+paths:
+  /auth/registrations:
+    post:
+      tags:
+      - Auth
+      operationId: registerAccount
+      summary: A1 Create an account. A verification link is emailed. The account cannot log in yet.
+      x-endpoint-id: A1
+      x-roles: []
+      description: 'Role: Public. No Location header, because the caller cannot read the created resource back.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/RegistrationRequest'
+      security: []
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Invalid email format, password too short, or password appears in the Pwned Passwords data set (details field password,
+            issue leaked).
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The email already exists.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /auth/verifications:
+    post:
+      tags:
+      - Auth
+      operationId: verifyAccount
+      summary: A2 Activate the account with the token from the verification link. Starts the 7-day trial.
+      x-endpoint-id: A2
+      x-roles: []
+      description: 'Role: Public.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/VerificationRequest'
+      security: []
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Expired or malformed token.
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: Unknown token.
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The account is already activated.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /auth/tokens:
+    post:
+      tags:
+      - Auth
+      operationId: createToken
+      summary: A3 Log in and receive an access token.
+      x-endpoint-id: A3
+      x-roles: []
+      description: 'Role: Public. No Location header. The failed-attempt counter increases on each wrong password. After the third wrong attempt
+        the account is temporarily blocked for 15 minutes. An account blocked after a failed payment can still log in (decided 26 Nov), so that
+        it can pay through Y3. Content manager accounts also log in here.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      security: []
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Token'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Token'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+          description: Wrong credentials.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: Account not yet activated, deactivated, or temporarily blocked after 3 wrong passwords (15 minutes). A payment block does
+            not return 403 here.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /auth/tokens/current:
+    delete:
+      tags:
+      - Auth
+      operationId: deleteCurrentToken
+      summary: A4 Log out and invalidate the current token.
+      x-endpoint-id: A4
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM. Invalidates the token that sent the request. There is no refresh endpoint.'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/password-recoveries:
+    post:
+      tags:
+      - Auth
+      operationId: createPasswordRecovery
+      summary: A5 Submit a recovery request. A recovery link is emailed.
+      x-endpoint-id: A5
+      x-roles: []
+      description: 'Role: Public. Always returns 201 with no body and no Location header, whether or not the email exists, so the endpoint does
+        not reveal which emails are registered.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordRecoveryRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/PasswordRecoveryRequest'
+      security: []
+      responses:
+        '201':
+          description: Created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /auth/password-resets:
+    post:
+      tags:
+      - Auth
+      operationId: createPasswordReset
+      summary: A6 Set a new password with the token from the recovery link.
+      x-endpoint-id: A6
+      x-roles: []
+      description: 'Role: Public. Also clears a temporary login block and resets the failed-attempt counter.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      security: []
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: Invalid or expired token, or newPassword is too short or appears in the Pwned Passwords data set (details field newPassword,
+            issue leaked).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: Unknown token.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /profiles:
+    post:
+      tags:
+      - Profiles
+      operationId: createProfile
+      summary: P1 Create a profile in the caller's account.
+      x-endpoint-id: P1
+      x-roles:
+      - AH
+      description: 'Role: AH. There is no profile limit per account.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileInput'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/ProfileInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Profile'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: Account not activated or deactivated.
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: Another profile in the same account already has that name.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    get:
+      tags:
+      - Profiles
+      operationId: listProfiles
+      summary: P2 List the caller's profiles.
+      x-endpoint-id: P2
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfilePage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/ProfilePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /profiles/{id}:
+    get:
+      tags:
+      - Profiles
+      operationId: getProfile
+      summary: P3 Read one profile.
+      x-endpoint-id: P3
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    put:
+      tags:
+      - Profiles
+      operationId: replaceProfile
+      summary: P4 Replace name, age category and image.
+      x-endpoint-id: P4
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileInput'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/ProfileInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: Another profile in the same account already has that name.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    delete:
+      tags:
+      - Profiles
+      operationId: deleteProfile
+      summary: P5 Delete a profile with its watch list and viewings.
+      x-endpoint-id: P5
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: It is the account's last profile.
+  /profiles/{id}/preferences:
+    get:
+      tags:
+      - Profiles
+      operationId: getPreferences
+      summary: P6 Read the profile's preferences.
+      x-endpoint-id: P6
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    put:
+      tags:
+      - Profiles
+      operationId: replacePreferences
+      summary: P7 Replace the profile's preferences.
+      x-endpoint-id: P7
+      x-roles:
+      - AH
+      description: 'Role: AH. Preferences can only narrow or reorder within what the age category allows. They never make forbidden content visible;
+        this is enforced when titles are listed (T1).'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Preferences'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/Preferences'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: The minimum classification is higher than the maximum, or an id is unknown.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /age-classifications:
+    get:
+      tags:
+      - Reference data
+      operationId: listAgeClassifications
+      summary: R1 List the fixed age classifications.
+      x-endpoint-id: R1
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM.'
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgeClassificationPage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/AgeClassificationPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /viewing-guidelines:
+    get:
+      tags:
+      - Reference data
+      operationId: listViewingGuidelines
+      summary: R2 List guideline indicators such as violence, fear and coarse language.
+      x-endpoint-id: R2
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM.'
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ViewingGuidelinePage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/ViewingGuidelinePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /genres:
+    get:
+      tags:
+      - Reference data
+      operationId: listGenres
+      summary: R3 List genres.
+      x-endpoint-id: R3
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM.'
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenrePage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/GenrePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /titles:
+    get:
+      tags:
+      - Titles
+      operationId: browseTitles
+      summary: T1 Browse the catalogue.
+      x-endpoint-id: T1
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM. With profileId: The list is filtered by the profile''s age category first, then narrowed by its preferences
+        (genres, film or series, classification range, excluded guidelines). Content managers see the whole catalogue without filtering and send
+        no profileId.'
+      parameters:
+      - name: type
+        in: query
+        description: Filter by FILM or SERIES
+        schema:
+          $ref: '#/components/schemas/TitleType'
+      - name: genre
+        in: query
+        description: Genre id
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: quality
+        in: query
+        description: Filter by quality
+        schema:
+          $ref: '#/components/schemas/Quality'
+      - name: q
+        in: query
+        description: Free-text search
+        schema:
+          type: string
+      - $ref: '#/components/parameters/ProfileIdQuery'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      - name: sort
+        in: query
+        description: Sort as field,direction, for example name,asc.
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TitlePage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/TitlePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: profileId missing for an account holder, or an invalid query parameter.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: Unknown profileId, or a profile of another account.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    post:
+      tags:
+      - Titles
+      operationId: createTitle
+      summary: T3 Add a film or series.
+      x-endpoint-id: T3
+      x-roles:
+      - CM
+      description: 'Role: CM.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TitleInput'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/TitleInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Title'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Title'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: durationMinutes sent for a series or missing for a film, or another validation error.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: A title with the same name and type exists.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /titles/{titleId}:
+    get:
+      tags:
+      - Titles
+      operationId: getTitle
+      summary: T2 Read one title with its classification, guidelines and qualities.
+      x-endpoint-id: T2
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM. Follows the same profileId rule as T1.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/ProfileIdQuery'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Title'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Title'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The profile's age category forbids the title (this includes its seasons and episodes).
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: Unknown id, or a profileId of another account.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    put:
+      tags:
+      - Titles
+      operationId: replaceTitle
+      summary: T4 Change a title, including classification, guidelines and qualities.
+      x-endpoint-id: T4
+      x-roles:
+      - CM
+      description: 'Role: CM.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TitleInput'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/TitleInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Title'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Title'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: durationMinutes sent for a series or missing for a film, or another validation error.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: A title with the same name and type exists.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    delete:
+      tags:
+      - Titles
+      operationId: deleteTitle
+      summary: T5 Remove a title from the catalogue, with its seasons and episodes.
+      x-endpoint-id: T5
+      x-roles:
+      - CM
+      description: 'Role: CM. Viewing history stays. The title leaves every watch list.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /titles/{titleId}/playable-qualities:
+    get:
+      tags:
+      - Titles
+      operationId: getPlayableQualities
+      summary: 'T6 Qualities the caller may play: the title''s qualities limited by the subscription.'
+      x-endpoint-id: T6
+      x-roles:
+      - AH
+      description: 'Role: AH. SD allows SD, HD allows SD and HD, UHD allows every quality the title supports. During the 7-day trial the limit
+        is HD.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/ProfileIdRequired'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayableQualities'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/PlayableQualities'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The account has no active trial or subscription, or has a payment block.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /titles/{titleId}/seasons:
+    get:
+      tags:
+      - Seasons
+      operationId: listSeasons
+      summary: S1 List a series' seasons.
+      x-endpoint-id: S1
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM. Follows the same profileId rule as T1.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/ProfileIdQuery'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeasonPage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/SeasonPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The profile's age category forbids the title (this includes its seasons and episodes).
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    post:
+      tags:
+      - Seasons
+      operationId: createSeason
+      summary: S3 Add a season to a series.
+      x-endpoint-id: S3
+      x-roles:
+      - CM
+      description: 'Role: CM. Seasons exist only for series.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeasonInput'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/SeasonInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Season'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Season'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: The title is a film, or the season is more permissive than the title.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: seasonNumber already exists in the title.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /titles/{titleId}/seasons/{seasonId}:
+    get:
+      tags:
+      - Seasons
+      operationId: getSeason
+      summary: S2 Read one season.
+      x-endpoint-id: S2
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM. Follows the same profileId rule as T1.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/SeasonId'
+      - $ref: '#/components/parameters/ProfileIdQuery'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Season'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Season'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The profile's age category forbids the title (this includes its seasons and episodes).
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    put:
+      tags:
+      - Seasons
+      operationId: replaceSeason
+      summary: S4 Change a season.
+      x-endpoint-id: S4
+      x-roles:
+      - CM
+      description: 'Role: CM.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/SeasonId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeasonInput'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/SeasonInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Season'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Season'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: The season is more permissive than the title.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: seasonNumber already exists in the title.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    delete:
+      tags:
+      - Seasons
+      operationId: deleteSeason
+      summary: S5 Remove a season from the catalogue, with its episodes.
+      x-endpoint-id: S5
+      x-roles:
+      - CM
+      description: 'Role: CM. Viewing history stays.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/SeasonId'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /titles/{titleId}/seasons/{seasonId}/episodes:
+    get:
+      tags:
+      - Episodes
+      operationId: listEpisodes
+      summary: E1 List a season's episodes.
+      x-endpoint-id: E1
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM. Follows the same profileId rule as T1.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/SeasonId'
+      - $ref: '#/components/parameters/ProfileIdQuery'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpisodePage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/EpisodePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The profile's age category forbids the title (this includes its seasons and episodes).
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    post:
+      tags:
+      - Episodes
+      operationId: createEpisode
+      summary: E3 Add an episode.
+      x-endpoint-id: E3
+      x-roles:
+      - CM
+      description: 'Role: CM.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/SeasonId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EpisodeInput'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/EpisodeInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Episode'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Episode'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: The episode is more permissive than the title.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: episodeNumber already exists in the season.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /titles/{titleId}/seasons/{seasonId}/episodes/{episodeId}:
+    get:
+      tags:
+      - Episodes
+      operationId: getEpisode
+      summary: E2 Read one episode.
+      x-endpoint-id: E2
+      x-roles:
+      - AH
+      - CM
+      description: 'Role: AH, CM. Follows the same profileId rule as T1.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/SeasonId'
+      - $ref: '#/components/parameters/EpisodeId'
+      - $ref: '#/components/parameters/ProfileIdQuery'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Episode'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Episode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The profile's age category forbids the title (this includes its seasons and episodes).
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    put:
+      tags:
+      - Episodes
+      operationId: replaceEpisode
+      summary: E4 Change an episode.
+      x-endpoint-id: E4
+      x-roles:
+      - CM
+      description: 'Role: CM.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/SeasonId'
+      - $ref: '#/components/parameters/EpisodeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EpisodeInput'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/EpisodeInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Episode'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Episode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: The episode is more permissive than the title.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: episodeNumber already exists in the season.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    delete:
+      tags:
+      - Episodes
+      operationId: deleteEpisode
+      summary: E5 Remove an episode from the catalogue.
+      x-endpoint-id: E5
+      x-roles:
+      - CM
+      description: 'Role: CM. Viewing history stays.'
+      parameters:
+      - $ref: '#/components/parameters/TitleId'
+      - $ref: '#/components/parameters/SeasonId'
+      - $ref: '#/components/parameters/EpisodeId'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /profiles/{id}/watch-list:
+    get:
+      tags:
+      - Watch list
+      operationId: listWatchList
+      summary: W1 List the saved titles of this profile.
+      x-endpoint-id: W1
+      x-roles:
+      - AH
+      description: 'Role: AH. Titles watched in their entirety are removed by a database trigger, so completed titles are never returned.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchListItemPage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/WatchListItemPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    post:
+      tags:
+      - Watch list
+      operationId: addToWatchList
+      summary: W2 Save a title for later.
+      x-endpoint-id: W2
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WatchListAddRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/WatchListAddRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchListItem'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/WatchListItem'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The title is not allowed for the profile's age category.
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: The profile or the title does not exist.
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The title is already on the list.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /profiles/{id}/watch-list/{titleId}:
+    delete:
+      tags:
+      - Watch list
+      operationId: removeFromWatchList
+      summary: W3 Remove a title from the list.
+      x-endpoint-id: W3
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      - $ref: '#/components/parameters/TitleId'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /profiles/{id}/viewings:
+    post:
+      tags:
+      - Viewings
+      operationId: startViewing
+      summary: V1 Start a viewing of a film or episode.
+      x-endpoint-id: V1
+      x-roles:
+      - AH
+      description: 'Role: AH. Stores the start time, the title and, for series, the episode.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ViewingStartRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/ViewingStartRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Viewing'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Viewing'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+          description: episodeId is missing for a series, present for a film, or does not belong to the title.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The age category forbids the title, the quality is above what the subscription allows (see T6), or the account has a payment
+            block.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    get:
+      tags:
+      - Viewings
+      operationId: listViewings
+      summary: V2 List viewing history.
+      x-endpoint-id: V2
+      x-roles:
+      - AH
+      description: 'Role: AH. Resume lookup: call with titleId and sort=startedAt,desc and take the first result.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      - name: titleId
+        in: query
+        description: Only viewings of this title
+        schema:
+          $ref: '#/components/schemas/Id'
+      - name: from
+        in: query
+        description: Only viewings from this date
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: Only viewings up to this date
+        schema:
+          type: string
+          format: date
+      - name: completed
+        in: query
+        description: Filter on completion
+        schema:
+          type: boolean
+      - name: sort
+        in: query
+        description: Sort as field,direction, for example startedAt,desc.
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ViewingPage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/ViewingPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /profiles/{id}/viewings/{viewingId}:
+    get:
+      tags:
+      - Viewings
+      operationId: getViewing
+      summary: V3 Read one viewing.
+      x-endpoint-id: V3
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      - $ref: '#/components/parameters/ViewingId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Viewing'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Viewing'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    patch:
+      tags:
+      - Viewings
+      operationId: updateViewing
+      summary: 'V4 Update progress or stop: save the last position, watched time and completion.'
+      x-endpoint-id: V4
+      x-roles:
+      - AH
+      description: 'Role: AH. Stores the last known position so viewing can resume. Setting completed to true fires the watch-list trigger.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      - $ref: '#/components/parameters/ViewingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ViewingUpdateRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/ViewingUpdateRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Viewing'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Viewing'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The viewing is already completed.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    delete:
+      tags:
+      - Viewings
+      operationId: deleteViewing
+      summary: V5 Remove an entry from the history.
+      x-endpoint-id: V5
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/ProfileId'
+      - $ref: '#/components/parameters/ViewingId'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /subscriptions/plans:
+    get:
+      tags:
+      - Subscriptions
+      operationId: listPlans
+      summary: U1 List plans with quality allowed and monthly price.
+      x-endpoint-id: U1
+      x-roles: []
+      description: 'Role: Public.'
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanPage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/PlanPage'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /subscriptions:
+    get:
+      tags:
+      - Subscriptions
+      operationId: listSubscriptions
+      summary: U2 List the caller's subscriptions, including the trial.
+      x-endpoint-id: U2
+      x-roles:
+      - AH
+      description: 'Role: AH. The 7-day trial is created automatically on activation (A2) with status TRIAL and an end date.'
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionPage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/SubscriptionPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    post:
+      tags:
+      - Subscriptions
+      operationId: createSubscription
+      summary: U4 Take out a paid subscription.
+      x-endpoint-id: U4
+      x-roles:
+      - AH
+      description: 'Role: AH. Taking out the first paid subscription of an invited account runs the stored procedure that activates the invitation
+        discount (€2 per month for 3 months) for both accounts in one transaction. If the account already received the discount once, this still
+        succeeds with 201 and no second discount is applied.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/PlanRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: A paid subscription is already active.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /subscriptions/{id}:
+    get:
+      tags:
+      - Subscriptions
+      operationId: getSubscription
+      summary: U3 Read one subscription with status, plan, trial end date and applied discount.
+      x-endpoint-id: U3
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/SubscriptionId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    put:
+      tags:
+      - Subscriptions
+      operationId: changeSubscriptionPlan
+      summary: U5 Change plan (upgrade or downgrade).
+      x-endpoint-id: U5
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/SubscriptionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/PlanRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The new plan equals the current plan.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    delete:
+      tags:
+      - Subscriptions
+      operationId: cancelSubscription
+      summary: U6 Cancel the subscription.
+      x-endpoint-id: U6
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/SubscriptionId'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The subscription is already cancelled.
+  /payments:
+    get:
+      tags:
+      - Payments
+      operationId: listPayments
+      summary: Y1 List the caller's payments.
+      x-endpoint-id: Y1
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - name: status
+        in: query
+        description: Filter on status
+        schema:
+          $ref: '#/components/schemas/PaymentStatus'
+      - name: from
+        in: query
+        description: Payments from this date
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: Payments up to this date
+        schema:
+          type: string
+          format: date
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /payments/{id}:
+    get:
+      tags:
+      - Payments
+      operationId: getPayment
+      summary: 'Y2 Read one payment: date, amount, applied discount, status.'
+      x-endpoint-id: Y2
+      x-roles:
+      - AH
+      description: 'Role: AH. Returns 404 for a payment of another account.'
+      parameters:
+      - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /payments/{id}/attempts:
+    post:
+      tags:
+      - Payments
+      operationId: retryPayment
+      summary: Y3 Retry an open or failed payment.
+      x-endpoint-id: Y3
+      x-roles:
+      - AH
+      description: 'Role: AH. Simulated: no real payment provider is called. A successful retry lifts a payment block on the account. A payment
+        block (set when a payment stays failed beyond the 14-day grace period) does not stop login or this endpoint; it returns 403 only on T6
+        and V1.'
+      parameters:
+      - $ref: '#/components/parameters/PaymentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRetryRequest'
+          application/xml:
+            schema:
+              $ref: '#/components/schemas/PaymentRetryRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The payment is already PAID.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /invitations:
+    post:
+      tags:
+      - Invitations
+      operationId: createInvitation
+      summary: I1 Create an invitation link.
+      x-endpoint-id: I1
+      x-roles:
+      - AH
+      description: 'Role: AH. No request body.'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: The account is not activated or is deactivated.
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    get:
+      tags:
+      - Invitations
+      operationId: listInvitations
+      summary: I2 List the caller's invitations with link status.
+      x-endpoint-id: I2
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPage'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/InvitationPage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+  /invitations/{id}:
+    get:
+      tags:
+      - Invitations
+      operationId: getInvitation
+      summary: 'I3 Read one invitation: status, invitee, discount validity period.'
+      x-endpoint-id: I3
+      x-roles:
+      - AH
+      description: 'Role: AH. Status moves to REWARDED when the invitee takes out a paid subscription (U4).'
+      parameters:
+      - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+    delete:
+      tags:
+      - Invitations
+      operationId: revokeInvitation
+      summary: I5 Revoke an invitation that is still pending.
+      x-endpoint-id: I5
+      x-roles:
+      - AH
+      description: 'Role: AH.'
+      parameters:
+      - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '204':
+          description: No content
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The invitation is already accepted.
+  /invitations/{code}/acceptances:
+    post:
+      tags:
+      - Invitations
+      operationId: acceptInvitation
+      summary: I4 The invited account accepts an invitation. Records inviter and invitee.
+      x-endpoint-id: I4
+      x-roles:
+      - AH
+      description: 'Role: AH. No Location header, because the caller cannot read the created resource back.'
+      parameters:
+      - $ref: '#/components/parameters/InvitationCode'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Acceptance'
+            application/xml:
+              schema:
+                $ref: '#/components/schemas/Acceptance'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: Unknown or expired code.
+        '409':
+          $ref: '#/components/responses/Conflict'
+          description: The invitation was already accepted, the caller is the inviter, or the caller already has a link or already received the
+            discount (an account can receive it only once).
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Access token from A3 (valid 8 hours, no refresh). Send as Authorization: Bearer <accessToken>.'
+  parameters:
+    ProfileId:
+      name: id
+      in: path
+      required: true
+      description: Profile id
+      schema:
+        $ref: '#/components/schemas/Id'
+    TitleId:
+      name: titleId
+      in: path
+      required: true
+      description: Title id
+      schema:
+        $ref: '#/components/schemas/Id'
+    SeasonId:
+      name: seasonId
+      in: path
+      required: true
+      description: Season id
+      schema:
+        $ref: '#/components/schemas/Id'
+    EpisodeId:
+      name: episodeId
+      in: path
+      required: true
+      description: Episode id
+      schema:
+        $ref: '#/components/schemas/Id'
+    ViewingId:
+      name: viewingId
+      in: path
+      required: true
+      description: Viewing id
+      schema:
+        $ref: '#/components/schemas/Id'
+    SubscriptionId:
+      name: id
+      in: path
+      required: true
+      description: Subscription id
+      schema:
+        $ref: '#/components/schemas/Id'
+    PaymentId:
+      name: id
+      in: path
+      required: true
+      description: Payment id
+      schema:
+        $ref: '#/components/schemas/Id'
+    InvitationId:
+      name: id
+      in: path
+      required: true
+      description: Invitation id
+      schema:
+        $ref: '#/components/schemas/Id'
+    InvitationCode:
+      name: code
+      in: path
+      required: true
+      description: Invitation code
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      description: Page number. The first page is 0.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: Page size. Default 20, maximum 100.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    ProfileIdQuery:
+      name: profileId
+      in: query
+      description: Required for an account holder (400 when missing) and must be one of the caller's own profiles (404 otherwise). Content managers
+        send no profileId.
+      schema:
+        $ref: '#/components/schemas/Id'
+    ProfileIdRequired:
+      name: profileId
+      in: query
+      required: true
+      description: One of the caller's own profiles (404 otherwise).
+      schema:
+        $ref: '#/components/schemas/Id'
+  headers:
+    Location:
+      description: URL of the created resource
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: 'Bad Request: malformed request, failed validation, invalid or expired token, leaked or weak password'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        application/xml:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: 'Unauthorized: missing, invalid or expired access token, or wrong credentials'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        application/xml:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: 'Forbidden: authenticated but not allowed'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        application/xml:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 'Not Found: the resource does not exist (or belongs to another account)'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        application/xml:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Conflict with the current state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        application/xml:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotAcceptable:
+      description: 'Not Acceptable: the Accept header lists neither application/json nor application/xml. Always returned as JSON.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnsupportedMediaType:
+      description: 'Unsupported Media Type: Content-Type is neither application/json nor application/xml. Always returned as JSON.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalServerError:
+      description: Unexpected server error, same body as every other error. Not listed per endpoint.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        application/xml:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Id:
+      type: integer
+      format: int64
+      minimum: 1
+      description: Integer identifier (decided in section 12).
+    Quality:
+      type: string
+      enum:
+      - SD
+      - HD
+      - UHD
+    TitleType:
+      type: string
+      enum:
+      - FILM
+      - SERIES
+    ContentType:
+      type: string
+      enum:
+      - FILM
+      - SERIES
+      - ALL
+    Role:
+      type: string
+      enum:
+      - ACCOUNT_HOLDER
+      - CONTENT_MANAGER
+    PaymentStatus:
+      type: string
+      enum:
+      - PAID
+      - OPEN
+      - FAILED
+    SubscriptionStatus:
+      type: string
+      enum:
+      - TRIAL
+      - ACTIVE
+      - CANCELLED
+    InvitationStatus:
+      type: string
+      enum:
+      - PENDING
+      - ACCEPTED
+      - REWARDED
+      - EXPIRED
+      - REVOKED
+    Error:
+      type: object
+      description: Same body for every error code (section 1.4).
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: ISO 8601 in UTC with a Z suffix
+        status:
+          type: integer
+          description: HTTP status code
+        error:
+          type: string
+          description: HTTP reason phrase
+        message:
+          type: string
+          description: Human readable cause
+        path:
+          type: string
+          description: Request path
+        details:
+          type: array
+          xml:
+            wrapped: true
+          description: Only for validation errors
+          items:
+            type: object
+            required:
+            - field
+            - issue
+            properties:
+              field:
+                type: string
+              issue:
+                type: string
+            xml:
+              name: item
+      required:
+      - timestamp
+      - status
+      - error
+      - message
+      - path
+      xml:
+        name: error
+      example:
+        timestamp: '2026-11-23T10:15:30Z'
+        status: 409
+        error: Conflict
+        message: Email address is already registered
+        path: /api/v1/auth/registrations
+        details:
+        - field: email
+          issue: already_registered
+    RegistrationRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+      required:
+      - email
+      - password
+      xml:
+        name: registration
+    VerificationRequest:
+      type: object
+      properties:
+        token:
+          type: string
+      required:
+      - token
+      xml:
+        name: verification
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+      required:
+      - email
+      - password
+      xml:
+        name: login
+    PasswordRecoveryRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+      - email
+      xml:
+        name: passwordRecovery
+    PasswordResetRequest:
+      type: object
+      properties:
+        token:
+          type: string
+        newPassword:
+          type: string
+          format: password
+      required:
+      - token
+      - newPassword
+      xml:
+        name: passwordReset
+    Account:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        email:
+          type: string
+          format: email
+        activated:
+          type: boolean
+          description: False until A2 succeeds
+      required:
+      - id
+      - email
+      - activated
+      xml:
+        name: account
+    Token:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: 'Sent as Authorization: Bearer'
+        tokenType:
+          type: string
+          enum:
+          - Bearer
+        expiresIn:
+          type: integer
+          description: Lifetime in seconds (28800 = 8 hours, no refresh)
+        role:
+          $ref: '#/components/schemas/Role'
+      required:
+      - accessToken
+      - tokenType
+      - expiresIn
+      - role
+      xml:
+        name: token
+    AgeClassification:
+      type: object
+      description: Fixed reference value
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        minimumAge:
+          type: integer
+          description: Defines the order used for the minimum/maximum check in P7 and the permissiveness rule for seasons and episodes
+      required:
+      - id
+      - name
+      - minimumAge
+      xml:
+        name: ageClassification
+    ViewingGuideline:
+      type: object
+      description: Fixed reference value
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+      required:
+      - id
+      - name
+      xml:
+        name: viewingGuideline
+    Genre:
+      type: object
+      description: Fixed reference value
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+      required:
+      - id
+      - name
+      xml:
+        name: genre
+    Profile:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+          description: Unique within the account
+        ageClassificationId:
+          $ref: '#/components/schemas/Id'
+        imageUrl:
+          oneOf:
+          - type: string
+          - type: 'null'
+          description: Null (left out in XML) when no image is set
+      required:
+      - id
+      - name
+      - ageClassificationId
+      xml:
+        name: profile
+    ProfileInput:
+      type: object
+      description: On PUT (P4), an omitted or null imageUrl removes the image.
+      properties:
+        name:
+          type: string
+          description: Unique within the account
+        ageClassificationId:
+          $ref: '#/components/schemas/Id'
+        imageUrl:
+          oneOf:
+          - type: string
+          - type: 'null'
+      required:
+      - name
+      - ageClassificationId
+      xml:
+        name: profile
+    Preferences:
+      type: object
+      properties:
+        genreIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: genreIds
+        contentType:
+          $ref: '#/components/schemas/ContentType'
+        minAgeClassificationId:
+          $ref: '#/components/schemas/Id'
+          description: Not higher than the maximum
+        maxAgeClassificationId:
+          $ref: '#/components/schemas/Id'
+        excludedGuidelineIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: excludedGuidelineIds
+      required:
+      - genreIds
+      - contentType
+      - minAgeClassificationId
+      - maxAgeClassificationId
+      - excludedGuidelineIds
+      xml:
+        name: preferences
+    Title:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        type:
+          $ref: '#/components/schemas/TitleType'
+        name:
+          type: string
+        description:
+          type: string
+        genreIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: genreIds
+        ageClassificationId:
+          $ref: '#/components/schemas/Id'
+        guidelineIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: guidelineIds
+        qualities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quality'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: qualities
+        durationMinutes:
+          type: integer
+          minimum: 1
+          description: Films only. Whole minutes. 400 when sent for a series or missing for a film.
+      required:
+      - id
+      - type
+      - name
+      - description
+      - genreIds
+      - ageClassificationId
+      - guidelineIds
+      - qualities
+      xml:
+        name: title
+    TitleInput:
+      type: object
+      description: Title without id. 409 when a title with the same name and type exists.
+      properties:
+        type:
+          $ref: '#/components/schemas/TitleType'
+        name:
+          type: string
+        description:
+          type: string
+        genreIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: genreIds
+        ageClassificationId:
+          $ref: '#/components/schemas/Id'
+        guidelineIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: guidelineIds
+        qualities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quality'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: qualities
+        durationMinutes:
+          type: integer
+          minimum: 1
+          description: Films only. Whole minutes. 400 when sent for a series or missing for a film.
+      required:
+      - type
+      - name
+      - description
+      - genreIds
+      - ageClassificationId
+      - guidelineIds
+      - qualities
+      xml:
+        name: title
+    Season:
+      type: object
+      description: ageClassificationId, guidelineIds and qualities are effective values, inherited from the title when not set.
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        titleId:
+          $ref: '#/components/schemas/Id'
+        seasonNumber:
+          type: integer
+          description: Unique within the title
+        name:
+          type: string
+        ageClassificationId:
+          $ref: '#/components/schemas/Id'
+          description: Effective value. Inherited from the title when not set.
+        guidelineIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: guidelineIds
+        qualities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quality'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: qualities
+      required:
+      - id
+      - titleId
+      - seasonNumber
+      - ageClassificationId
+      - guidelineIds
+      - qualities
+      xml:
+        name: season
+    SeasonInput:
+      type: object
+      description: Season without id and titleId. All fields except seasonNumber are optional; omitted values are inherited from the title. A
+        season can never be more permissive than the title (400).
+      properties:
+        seasonNumber:
+          type: integer
+          description: Unique within the title, otherwise 409
+        name:
+          type: string
+        ageClassificationId:
+          $ref: '#/components/schemas/Id'
+        guidelineIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: guidelineIds
+        qualities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quality'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: qualities
+      required:
+      - seasonNumber
+      xml:
+        name: season
+    Episode:
+      type: object
+      description: ageClassificationId, guidelineIds and qualities are effective values, inherited from the season or title when not set.
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        seasonId:
+          $ref: '#/components/schemas/Id'
+        episodeNumber:
+          type: integer
+          description: Unique within the season
+        name:
+          type: string
+        description:
+          type: string
+        durationMinutes:
+          type: integer
+          minimum: 1
+        releaseDate:
+          type: string
+          format: date
+        ageClassificationId:
+          $ref: '#/components/schemas/Id'
+        guidelineIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: guidelineIds
+        qualities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quality'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: qualities
+      required:
+      - id
+      - seasonId
+      - episodeNumber
+      - name
+      - description
+      - durationMinutes
+      - releaseDate
+      - ageClassificationId
+      - guidelineIds
+      - qualities
+      xml:
+        name: episode
+    EpisodeInput:
+      type: object
+      description: Episode without id and seasonId. ageClassificationId, guidelineIds and qualities are optional and inherited when omitted. An
+        episode can never be more permissive than the title (400).
+      properties:
+        episodeNumber:
+          type: integer
+          description: Unique within the season
+        name:
+          type: string
+        description:
+          type: string
+        durationMinutes:
+          type: integer
+          minimum: 1
+        releaseDate:
+          type: string
+          format: date
+        ageClassificationId:
+          $ref: '#/components/schemas/Id'
+        guidelineIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Id'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: guidelineIds
+        qualities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quality'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: qualities
+      required:
+      - episodeNumber
+      - name
+      - description
+      - durationMinutes
+      - releaseDate
+      xml:
+        name: episode
+    PlayableQualities:
+      type: object
+      properties:
+        titleId:
+          $ref: '#/components/schemas/Id'
+        qualities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quality'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: qualities
+          description: Title qualities limited by the subscription (during the trial the limit is HD)
+      required:
+      - titleId
+      - qualities
+      xml:
+        name: playableQualities
+    WatchListItem:
+      type: object
+      properties:
+        titleId:
+          $ref: '#/components/schemas/Id'
+        title:
+          $ref: '#/components/schemas/Title'
+        addedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 in UTC with a Z suffix
+      required:
+      - titleId
+      - title
+      - addedAt
+      xml:
+        name: watchListItem
+    WatchListAddRequest:
+      type: object
+      properties:
+        titleId:
+          $ref: '#/components/schemas/Id'
+      required:
+      - titleId
+      xml:
+        name: watchListAdd
+    Viewing:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        profileId:
+          $ref: '#/components/schemas/Id'
+        titleId:
+          $ref: '#/components/schemas/Id'
+        episodeId:
+          $ref: '#/components/schemas/Id'
+          description: Series only
+        quality:
+          $ref: '#/components/schemas/Quality'
+        startedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 in UTC with a Z suffix
+        lastPositionSeconds:
+          type: integer
+          minimum: 0
+        watchedSeconds:
+          type: integer
+          minimum: 0
+        completed:
+          type: boolean
+        continuedAutomatically:
+          type: boolean
+      required:
+      - id
+      - profileId
+      - titleId
+      - quality
+      - startedAt
+      - lastPositionSeconds
+      - watchedSeconds
+      - completed
+      - continuedAutomatically
+      xml:
+        name: viewing
+    ViewingStartRequest:
+      type: object
+      properties:
+        titleId:
+          $ref: '#/components/schemas/Id'
+        episodeId:
+          $ref: '#/components/schemas/Id'
+          description: Required for a series, not allowed for a film, must belong to the title
+        quality:
+          $ref: '#/components/schemas/Quality'
+        startedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 in UTC with a Z suffix
+        continuedAutomatically:
+          type: boolean
+          default: false
+          description: True when the previous episode ended and this one began on its own
+      required:
+      - titleId
+      - quality
+      - startedAt
+      xml:
+        name: viewingStart
+    ViewingUpdateRequest:
+      type: object
+      description: At least one field is required.
+      properties:
+        lastPositionSeconds:
+          type: integer
+          minimum: 0
+        watchedSeconds:
+          type: integer
+          minimum: 0
+        completed:
+          type: boolean
+      xml:
+        name: viewingUpdate
+      minProperties: 1
+    Plan:
+      type: object
+      properties:
+        plan:
+          $ref: '#/components/schemas/Quality'
+        qualities:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quality'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+            name: qualities
+        monthlyPrice:
+          type: number
+          multipleOf: 0.01
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          description: ISO 4217 code
+      required:
+      - plan
+      - qualities
+      - monthlyPrice
+      - currency
+      xml:
+        name: plan
+    Subscription:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        plan:
+          oneOf:
+          - $ref: '#/components/schemas/Quality'
+          - type: 'null'
+          description: Null during the trial
+        status:
+          $ref: '#/components/schemas/SubscriptionStatus'
+        trialEndsAt:
+          oneOf:
+          - type: string
+            format: date-time
+            description: ISO 8601 in UTC with a Z suffix
+          - type: 'null'
+          description: Only for the trial
+        discount:
+          oneOf:
+          - type: object
+            required:
+            - amount
+            - validUntil
+            properties:
+              amount:
+                type: number
+                multipleOf: 0.01
+              validUntil:
+                type: string
+                format: date
+            xml:
+              name: discount
+          - type: 'null'
+          description: Null when no discount applies
+      required:
+      - id
+      - status
+      xml:
+        name: subscription
+    PlanRequest:
+      type: object
+      properties:
+        plan:
+          $ref: '#/components/schemas/Quality'
+      required:
+      - plan
+      xml:
+        name: planRequest
+    Payment:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        date:
+          type: string
+          format: date
+        amount:
+          type: number
+          multipleOf: 0.01
+        discountApplied:
+          oneOf:
+          - type: number
+            multipleOf: 0.01
+          - type: 'null'
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+      required:
+      - id
+      - date
+      - amount
+      - status
+      xml:
+        name: payment
+    PaymentRetryRequest:
+      type: object
+      properties:
+        paymentMethodToken:
+          type: string
+          description: Never stored or returned
+      required:
+      - paymentMethodToken
+      xml:
+        name: paymentRetry
+    Invitation:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        code:
+          type: string
+        link:
+          type: string
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        discountValidUntil:
+          oneOf:
+          - type: string
+            format: date
+          - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+          description: ISO 8601 in UTC with a Z suffix
+      required:
+      - id
+      - code
+      - link
+      - status
+      - createdAt
+      xml:
+        name: invitation
+    Acceptance:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - ACCEPTED
+          description: Always ACCEPTED
+        acceptedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 in UTC with a Z suffix
+      required:
+      - status
+      - acceptedAt
+      xml:
+        name: acceptance
+    ProfilePage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Profile'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    AgeClassificationPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgeClassification'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    ViewingGuidelinePage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/ViewingGuideline'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    GenrePage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Genre'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    TitlePage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Title'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    SeasonPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Season'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    EpisodePage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Episode'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    WatchListItemPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/WatchListItem'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    ViewingPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Viewing'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    PlanPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plan'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    SubscriptionPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Subscription'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    PaymentPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
+    InvitationPage:
+      type: object
+      required:
+      - content
+      - page
+      - size
+      - totalElements
+      - totalPages
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invitation'
+            xml:
+              name: item
+          xml:
+            wrapped: true
+        page:
+          type: integer
+          minimum: 0
+          description: Page number of this result (first page is 0)
+        size:
+          type: integer
+          description: Page size used
+        totalElements:
+          type: integer
+          description: Number of items over all pages
+        totalPages:
+          type: integer
+          description: Number of pages
+      xml:
+        name: page
