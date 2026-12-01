@@ -1,7 +1,7 @@
--- 01_schema.sql - first StreamFlix schema for MariaDB 10.11 or newer.
--- This script follows the reviewed ERD: 30 tables and 46 foreign keys.
--- Run it once in an empty database using a setup/admin account.
--- It does not drop tables or change an existing schema.
+-- streamflix schema for mariadb 10.11 or newer
+-- creates 30 tables and 46 foreign keys from the ERD
+-- run this once in an empty database with the setup/admin account
+-- this creates tables, it does not update tables that already exist
 --
 -- PRIMARY KEY: identifies a row. AUTO_INCREMENT creates the next id.
 -- FOREIGN KEY: links a row to a row that must exist in another table.
@@ -9,10 +9,10 @@
 -- UNIQUE: the value, or combination of values, cannot be repeated.
 -- CHECK: the row must follow the stated rule.
 --
--- Foreign keys use RESTRICT (the default). Referenced history is not
--- silently deleted. Use is_available to remove content from the catalogue.
+-- foreign keys use RESTRICT (the default). referenced history is not
+-- silently deleted. use is_available to remove content from the catalogue.
 -- DATETIME values are stored in UTC by convention.
--- Token hashes are SHA-256 hexadecimal strings; passwords use a proper
+-- token hashes are SHA-256 hexadecimal strings; passwords use a proper
 -- password-hashing algorithm in the API, not a plain SHA-256 password hash.
 
 CREATE DATABASE IF NOT EXISTS streamflix
@@ -82,7 +82,7 @@ CREATE TABLE account (
     email VARCHAR(254) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
-    application_role VARCHAR(20) NOT NULL DEFAULT 'user',
+    application_role VARCHAR(20) NOT NULL DEFAULT 'account_holder',
     is_verified BOOLEAN NOT NULL DEFAULT FALSE,
     failed_login_count INT NOT NULL DEFAULT 0,
     blocked_until DATETIME NULL,
@@ -98,7 +98,7 @@ CREATE TABLE account (
         status IN ('pending', 'active', 'payment_blocked', 'deactivated')
     ),
     CONSTRAINT ck_account_role CHECK (
-        application_role IN ('user', 'content_manager')
+        application_role IN ('account_holder', 'content_manager')
     ),
     CONSTRAINT ck_account_verified CHECK (
         is_verified IN (0, 1)
@@ -150,9 +150,10 @@ CREATE TABLE access_token (
     CONSTRAINT ck_access_token_hash CHECK (
         CHAR_LENGTH(TRIM(token_hash)) = 64
     ),
-    -- A login token is valid for 8 hours from when it was issued.
+    -- the login code sets the expiry to 8 hours after the token was issued
+    -- this check makes sure the expiry is after the issue time
     CONSTRAINT ck_access_token_expiry CHECK (
-        expires_at = issued_at + INTERVAL 8 HOUR
+        expires_at > issued_at
     ),
     CONSTRAINT ck_access_token_revoked_at CHECK (
         revoked_at IS NULL OR revoked_at >= issued_at

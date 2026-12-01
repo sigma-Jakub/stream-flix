@@ -163,6 +163,11 @@ SELECT
     title.name AS film_name,
     viewing_session.episode_id,
     episode.name AS episode_name,
+    episode.season_id,
+    season.season_number,
+    episode.episode_number,
+    season.series_id,
+    series_title.name AS series_name,
     viewing_session.quality_id,
     quality.name AS quality_name,
     viewing_session.started_at,
@@ -182,7 +187,13 @@ LEFT JOIN film
 LEFT JOIN title
     ON film.title_id = title.id
 LEFT JOIN episode
-    ON viewing_session.episode_id = episode.id;
+    ON viewing_session.episode_id = episode.id
+    LEFT JOIN season
+    ON episode.season_id = season.id
+LEFT JOIN series
+    ON season.series_id = series.id
+LEFT JOIN title AS series_title
+    ON series.title_id = series_title.id;
 
 -- shows who sent and accepted an invitation, without the token hash
 -- LEFT JOIN keeps pending invitations that have not been accepted yet
