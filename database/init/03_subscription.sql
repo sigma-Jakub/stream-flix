@@ -41,7 +41,6 @@ SELECT
     invitation_discount.ends_at AS discount_ends_at
 
 FROM subscription
-
          JOIN account
               ON subscription.account_id = account.id
 
@@ -60,6 +59,59 @@ FROM subscription
                        AND invitation_discount.ends_at > UTC_TIMESTAMP();
 
 
--- the api can read this view
+-- cancels a subscription belonging to the logged-in account
+DELIMITER //
+
+CREATE PROCEDURE sp_cancel_subscription(
+    IN p_account_id INT,
+    IN p_subscription_id INT
+)
+BEGIN
+    DECLARE v_subscription_id INT DEFAULT NULL;
+    DECLARE v_ended_at DATETIME;
+
+    -- undo the changes if something fails
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+BEGIN
+ROLLBACK;
+RESIGNAL;
+END;
+
+START TRANSACTION;
+
+-- lock the row so it cannot change during this transaction
+SELECT id, ended_at
+INTO v_subscription_id, v_ended_at
+FROM subscription
+WHERE id = p_subscription_id
+  AND account_id = p_account_id
+    FOR UPDATE;
+
+-- another account's subscription also returns not found
+IF v_subscription_id IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'NOT_FOUND';
+END IF;
+
+    IF v_ended_at IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'CONFLICT';
+END IF;
+
+    -- keep the subscription for history
+UPDATE subscription
+SET ended_at = UTC_TIMESTAMP()
+WHERE id = v_subscription_id;
+
+COMMIT;
+END //
+
+DELIMITER ;
+
+
+-- the api can read the view and call the cancellation procedure
 GRANT SELECT ON streamflix.v_api_subscription
     TO 'api_user_account'@'%';
+
+GRANT EXECUTE ON PROCEDURE streamflix.sp_cancel_subscription
+TO 'api_user_account'@'%';
