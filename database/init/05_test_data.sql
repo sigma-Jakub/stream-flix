@@ -213,7 +213,8 @@ VALUES
     (11, 6, 2);
 
 -- 4. plans and payments
--- the trial stays in account, it is not a paid subscription
+-- trial rows have no paid plan
+-- the trial expiry is stored in account.trial_ends_at
 
 INSERT INTO subscription_type (id, maximum_quality_id, name, monthly_price)
 VALUES
@@ -221,13 +222,22 @@ VALUES
     (2, 2, 'HD', 10.99),
     (3, 3, 'UHD', 13.99);
 
-INSERT INTO subscription (id, account_id, subscription_type_id, started_at, ended_at)
+INSERT INTO subscription (id, account_id, subscription_type_id, started_at,ended_at)
 VALUES
+    -- existing paid subscriptions, their ids stay the same
     (1, 3, 2, DATE_SUB(@now, INTERVAL 60 DAY), NULL),
     (2, 5, 1, DATE_SUB(@now, INTERVAL 90 DAY), NULL),
     (3, 7, 2, @discount_start, NULL),
     (4, 8, 3, DATE_SUB(@now, INTERVAL 150 DAY), NULL),
-    (5, 3, 1, DATE_SUB(@now, INTERVAL 120 DAY), DATE_SUB(@now, INTERVAL 60 DAY));
+    (5, 3, 1, DATE_SUB(@now, INTERVAL 120 DAY),
+     DATE_SUB(@now, INTERVAL 60 DAY)),
+
+    -- trial@example.test started 2 days ago and has 5 days left
+    (6, 1, NULL, DATE_SUB(@now, INTERVAL 2 DAY), NULL),
+
+    -- trialended@example.test had a 7-day trial that ended 2 days ago
+    (7, 10, NULL, DATE_SUB(@now, INTERVAL 9 DAY),
+     DATE_SUB(@now, INTERVAL 2 DAY));
 
 INSERT INTO payment (id, subscription_id, billing_period_start, payment_date, amount, discount_amount, status, failed_at)
 VALUES

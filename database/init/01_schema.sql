@@ -482,11 +482,12 @@ CREATE TABLE subscription_type (
     )
 ) ENGINE=InnoDB;
 
--- subscription: One paid plan period belongs to one account.
+-- subscription: each row stores a trial or paid subscription period
 CREATE TABLE subscription (
     id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     account_id INT NOT NULL,
-    subscription_type_id INT NOT NULL,
+    -- no paid plan means this is a trial subscription
+    subscription_type_id INT NULL,
     started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ended_at DATETIME NULL,
     -- This helper is filled in by MariaDB, not by the API.
