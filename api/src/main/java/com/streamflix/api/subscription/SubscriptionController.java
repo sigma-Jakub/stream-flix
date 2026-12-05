@@ -50,7 +50,7 @@ public class SubscriptionController {
         {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        
+
         int accountId;
 
         try {
