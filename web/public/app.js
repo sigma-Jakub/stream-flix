@@ -2,9 +2,12 @@
 (function () {
   'use strict';
 
-  // All page data goes through this client. Replace this line with the real
-  // API client later; keep request(), session() and signOut() as its interface.
-  const client = StreamFlixDemo.createClient();
+  // Real requests are the default. Sample data is available only when explicitly
+  // opening index.html?mode=demo; an API failure never falls back to dummy data.
+  const demoMode = new URLSearchParams(location.search).get('mode') === 'demo';
+  const client = demoMode
+    ? StreamFlixDemo.createClient()
+    : StreamFlixApiClient.createClient(StreamFlixApi);
   const main = document.getElementById('main');
   const modal = document.getElementById('modal');
   const notification = document.getElementById('notification');
@@ -1406,13 +1409,17 @@
         return;
       }
       const action =
-        e.code === 'AUTH'
+        e.code === 'AUTH' || e.status === 401
           ? link('Log in', 'login')
-          : button('Retry', 'retry', '', 'primary');
+          : e.code === 'NOT_CONNECTED'
+            ? link('Log in', 'login')
+            : button('Retry', 'retry', '', 'primary');
       main.innerHTML =
         heading(
-          e.code === 'FORBIDDEN' ? 'Not permitted' : 'We could not open this page'
-        ) + empty('Please try again', e.message, action);
+          e.code === 'NOT_CONNECTED' ? 'Coming next' :
+          e.code === 'FORBIDDEN' || e.status === 403 ? 'Not permitted' : 'We could not open this page'
+        ) + empty(e.code === 'NOT_CONNECTED' ? 'More screens will be connected next' : 'Please try again', e.message, action);
+      navigation(r.name);
     } finally {
       if (current === revision) {
         main.removeAttribute('aria-busy');
@@ -1567,6 +1574,7 @@
         }
       }
       if (kind === 'login') {
+        selectedProfile = null;
         const session = await client.request('login', p);
         if (session.role === 'member') {
           await linkPendingInvitation();
@@ -1663,7 +1671,13 @@
           id: el.dataset.id
         });
         invitationFeedback = '';
-        go('catalogue');
+        if (demoMode) {
+          go('catalogue');
+        } else {
+          // Keep the selected profile in memory until the catalogue is connected.
+          toast('Profile selected: ' + selectedProfile.name + '.');
+          await render();
+        }
       } else if (a === 'profile-delete') {
         openModal(
           'Delete ' + el.dataset.name + '?',
