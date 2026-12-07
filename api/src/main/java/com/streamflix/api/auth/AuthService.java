@@ -1,0 +1,58 @@
+package com.streamflix.api.auth;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Objects;
+
+@Service
+public class AuthService
+{
+    private static final String STATUS_PENDING = "pending";
+    private static final String STATUS_DEACTIVATED = "deactivated";
+    private static final int TOKEN_EXPIRY_IN_SECONDS = 28800;
+    private static final String TOKEN_TYPE = "Bearer";
+    private static final String WRONG_CREDENTIALS = "Wrong email or password";
+    private final AuthRepository authRepository;
+    private final TokenGenerator tokenGenerator;
+    private final PasswordEncoder passwordEncoder;
+
+    public AuthService(AuthRepository authRepository, TokenGenerator tokenGenerator, PasswordEncoder passwordEncoder)
+    {
+        this.authRepository = authRepository;
+        this.tokenGenerator = tokenGenerator;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    public Token login(String email, String password)
+    {
+        LoginAccount account = this.authRepository.findLoginAccount(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, WRONG_CREDENTIALS));
+
+        if (account.blockedUntil() != null && account.blockedUntil().isAfter(LocalDateTime.now(ZoneOffset.UTC)))
+        {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is temporarily blocked after too many failed login attempts. Try again later.");
+        }
+
+        if (!this.passwordEncoder.matches(password, account.passwordHash()))
+        {
+            this.authRepository.recordFailedLogin(account.id());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, WRONG_CREDENTIALS);
+        }
+
+        if (Objects.equals(account.status(), STATUS_PENDING) || Objects.equals(account.status(), STATUS_DEACTIVATED))
+        {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is not active");
+        }
+
+        String token = this.tokenGenerator.newToken();
+
+        this.authRepository.createAccessToken(account.id(), this.tokenGenerator.hash(token), LocalDateTime.now(ZoneOffset.UTC).plusSeconds(TOKEN_EXPIRY_IN_SECONDS));
+
+        return new Token(token, TOKEN_TYPE, TOKEN_EXPIRY_IN_SECONDS, account.applicationRole().toUpperCase());
+    }
+}

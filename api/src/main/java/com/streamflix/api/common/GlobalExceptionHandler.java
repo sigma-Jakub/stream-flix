@@ -11,7 +11,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterValidationResult;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -62,6 +64,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
     }
 
     @Override
+    protected @Nullable ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request)
+    {
+        List<ErrorDetail> details = new ArrayList<>();
+
+        for (FieldError error : ex.getBindingResult().getFieldErrors())
+        {
+            details.add(new ErrorDetail(error.getField(), error.getDefaultMessage()));
+        }
+
+        ErrorResponse body = this.buildErrorResponse(status, "Validation failed.", this.getPath(request), details);
+
+        return ResponseEntity.status(status).headers(headers).body(body);
+    }
+
+    @Override
     protected @Nullable ResponseEntity<Object> handleTypeMismatch(TypeMismatchException ex, HttpHeaders headers,
             HttpStatusCode status, WebRequest request)
     {
@@ -78,8 +96,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
             HttpHeaders headers, HttpStatusCode statusCode, WebRequest request)
     {
         String message = "The request could not be processed.";
+        ProblemDetail problemDetail = null;
 
-        if (body instanceof ProblemDetail problemDetail && problemDetail.getDetail() != null)
+        if (body instanceof ProblemDetail detailBody)
+        {
+            problemDetail = detailBody;
+        }
+        else if (ex instanceof org.springframework.web.ErrorResponse errorResponse)
+        {
+            problemDetail = errorResponse.getBody();
+        }
+
+        if (problemDetail != null && problemDetail.getDetail() != null)
         {
             message = problemDetail.getDetail();
         }
