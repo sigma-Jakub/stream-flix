@@ -34,4 +34,11 @@ public class AuthRepository
     {
         this.jdbcTemplate.update("CALL sp_create_access_token(?, ?, ?)", accountId, tokenHash, expiresAt);
     }
+
+    public Optional<TokenAccount> findAccountByTokenHash(String tokenHash)
+    {
+        return this.jdbcTemplate.query("SELECT account_id, application_role FROM v_api_access_token WHERE token_hash = ?",
+                (rs, rowNum) -> new TokenAccount(rs.getInt("account_id"),
+                        rs.getString("application_role")), tokenHash).stream().findFirst();
+    }
 }

@@ -11,6 +11,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 @Configuration
 public class SecurityConfig
@@ -33,7 +34,7 @@ public class SecurityConfig
     };
 
     @Bean
-    public SecurityFilterChain appChain(HttpSecurity http)
+    public SecurityFilterChain appChain(HttpSecurity http, AuthRepository authRepository, TokenGenerator tokenGenerator)
     {
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -44,7 +45,8 @@ public class SecurityConfig
                         .requestMatchers(OPEN_PATHS).permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
-                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+                .addFilterBefore(new TokenAuthenticationFilter(authRepository, tokenGenerator), UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
