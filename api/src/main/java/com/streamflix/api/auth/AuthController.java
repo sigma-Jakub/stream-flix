@@ -22,4 +22,11 @@ public class AuthController
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(this.authService.login(request.email(), request.password()));
     }
+
+    @DeleteMapping("/tokens/current")
+    public ResponseEntity<Void> logout(@RequestHeader("Authorization") String authorizationHeader)
+    {
+        this.authService.logout(authorizationHeader);
+        return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
+    }
 }

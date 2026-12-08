@@ -41,4 +41,9 @@ public class AuthRepository
                 (rs, rowNum) -> new TokenAccount(rs.getInt("account_id"),
                         rs.getString("application_role")), tokenHash).stream().findFirst();
     }
+
+    public void revokeAccessToken(String tokenHash)
+    {
+        this.jdbcTemplate.update("CALL sp_revoke_access_token(?)", tokenHash);
+    }
 }
