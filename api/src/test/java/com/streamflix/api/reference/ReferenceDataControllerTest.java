@@ -1,6 +1,9 @@
 package com.streamflix.api.reference;
 
+import com.streamflix.api.auth.AuthRepository;
 import com.streamflix.api.auth.SecurityConfig;
+import com.streamflix.api.auth.TokenAccount;
+import com.streamflix.api.auth.TokenGenerator;
 import com.streamflix.api.common.Page;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +15,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
@@ -33,6 +37,12 @@ class ReferenceDataControllerTest
 
     @MockitoBean
     private ReferenceDataService referenceDataService;
+
+    @MockitoBean
+    private AuthRepository authRepository;
+
+    @MockitoBean
+    private TokenGenerator tokenGenerator;
 
     @Test
     @WithMockUser
@@ -97,7 +107,42 @@ class ReferenceDataControllerTest
     void listGenres_withoutLogin_returnsUnauthorized() throws Exception
     {
         this.mockMvc.perform(get("/v1/genres"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Authentication is required."))
+                .andExpect(jsonPath("$.path").value("/v1/genres"));
+    }
+
+    @Test
+    void listGenres_withUnknownToken_returnsUnauthorized() throws Exception
+    {
+        when(this.tokenGenerator.hash("unknown-token")).thenReturn("unknown-hash");
+        when(this.authRepository.findAccountByTokenHash("unknown-hash")).thenReturn(Optional.empty());
+
+        this.mockMvc.perform(get("/v1/genres").header("Authorization", "Bearer unknown-token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Authentication is required."));
+    }
+
+    @Test
+    void listGenres_withValidToken_returnsOk() throws Exception
+    {
+        when(this.tokenGenerator.hash("valid-token")).thenReturn("valid-hash");
+        when(this.authRepository.findAccountByTokenHash("valid-hash"))
+                .thenReturn(Optional.of(new TokenAccount(1, "account_holder")));
+        when(this.referenceDataService.listGenres(0, 20)).thenReturn(Page.of(List.of(), 0, 20, 0));
+
+        this.mockMvc.perform(get("/v1/genres").header("Authorization", "Bearer valid-token"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void listGenres_withoutLoginAsXml_returnsXmlErrorBody() throws Exception
+    {
+        this.mockMvc.perform(get("/v1/genres").accept(MediaType.APPLICATION_XML))
+                .andExpect(status().isUnauthorized())
+                .andExpect(xpath("/error/status").string("401"))
+                .andExpect(xpath("/error/message").string("Authentication is required."));
     }
 
     @Test
