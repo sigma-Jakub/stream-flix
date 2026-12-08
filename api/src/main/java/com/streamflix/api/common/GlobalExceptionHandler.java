@@ -6,6 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -24,14 +26,29 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
 {
     private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final String SIGNAL_SQL_STATE = "45000";
+    private static final Pattern DRIVER_PREFIX = Pattern.compile("^\\(conn=\\d+\\)\\s*");
+    private static final Map<String, HttpStatus> SIGNAL_STATUSES = Map.of(
+            "BAD_REQUEST", HttpStatus.BAD_REQUEST,
+            "FORBIDDEN", HttpStatus.FORBIDDEN,
+            "NOT_FOUND", HttpStatus.NOT_FOUND,
+            "CONFLICT", HttpStatus.CONFLICT);
+    private static final Map<HttpStatus, String> SIGNAL_DEFAULT_MESSAGES = Map.of(
+            HttpStatus.BAD_REQUEST, "The request is not valid.",
+            HttpStatus.FORBIDDEN, "You do not have permission to do this.",
+            HttpStatus.NOT_FOUND, "The requested resource was not found.",
+            HttpStatus.CONFLICT, "The request conflicts with the current state of the resource.");
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpectedException(Exception ex, HttpServletRequest request)
@@ -60,6 +77,38 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
 
         return ResponseEntity.status(status)
                 .body(this.buildErrorResponse(status, "You do not have permission to do this.", request.getRequestURI(), List.of()));
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<ErrorResponse> handleDuplicateKeyException(DuplicateKeyException ex, HttpServletRequest request)
+    {
+        HttpStatus status = HttpStatus.CONFLICT;
+
+        return ResponseEntity.status(status)
+                .body(this.buildErrorResponse(status, "The resource already exists.", request.getRequestURI(), List.of()));
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<ErrorResponse> handleDataAccessException(DataAccessException ex, HttpServletRequest request)
+    {
+        if (ex.getMostSpecificCause() instanceof SQLException sqlException
+                && SIGNAL_SQL_STATE.equals(sqlException.getSQLState())
+                && sqlException.getMessage() != null)
+        {
+            String signalText = DRIVER_PREFIX.matcher(sqlException.getMessage().trim()).replaceFirst("");
+            String[] parts = signalText.split(":", 2);
+            HttpStatus status = SIGNAL_STATUSES.get(parts[0].trim());
+
+            if (status != null)
+            {
+                String message = parts.length > 1 && !parts[1].isBlank() ? parts[1].trim() : SIGNAL_DEFAULT_MESSAGES.get(status);
+
+                return ResponseEntity.status(status)
+                        .body(this.buildErrorResponse(status, message, request.getRequestURI(), List.of()));
+            }
+        }
+
+        return this.handleUnexpectedException(ex, request);
     }
 
     @Override

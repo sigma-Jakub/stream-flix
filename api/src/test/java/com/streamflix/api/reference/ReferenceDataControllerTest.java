@@ -9,11 +9,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 
@@ -197,6 +200,64 @@ class ReferenceDataControllerTest
 
     @Test
     @WithMockUser
+    void listGenres_whenProcedureSignalsNotFound_returnsNotFound() throws Exception
+    {
+        when(this.referenceDataService.listGenres(0, 20)).thenThrow(signal("(conn=5) NOT_FOUND"));
+
+        this.mockMvc.perform(get("/v1/genres"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("The requested resource was not found."));
+    }
+
+    @Test
+    @WithMockUser
+    void listGenres_whenProcedureSignalsConflictWithMessage_returnsConflictWithThatMessage() throws Exception
+    {
+        when(this.referenceDataService.listGenres(0, 20)).thenThrow(signal("(conn=5) CONFLICT: Subscription is already cancelled."));
+
+        this.mockMvc.perform(get("/v1/genres"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Subscription is already cancelled."));
+    }
+
+    @Test
+    @WithMockUser
+    void listGenres_whenProcedureSignalsUnknownCodeWord_returnsInternalServerError() throws Exception
+    {
+        when(this.referenceDataService.listGenres(0, 20)).thenThrow(signal("(conn=5) SOMETHING_ELSE"));
+
+        this.mockMvc.perform(get("/v1/genres"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("An unexpected error occurred."))
+                .andExpect(content().string(not(containsString("SOMETHING_ELSE"))));
+    }
+
+    @Test
+    @WithMockUser
+    void listGenres_whenOtherDatabaseErrorOccurs_returnsInternalServerErrorWithoutSql() throws Exception
+    {
+        when(this.referenceDataService.listGenres(0, 20)).thenThrow(new UncategorizedSQLException("query",
+                "SELECT secret FROM genre", new SQLException("Table broken", "42S02")));
+
+        this.mockMvc.perform(get("/v1/genres"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().string(not(containsString("secret"))));
+    }
+
+    @Test
+    @WithMockUser
+    void listGenres_whenDuplicateKey_returnsConflict() throws Exception
+    {
+        when(this.referenceDataService.listGenres(0, 20)).thenThrow(new DuplicateKeyException("Duplicate entry"));
+
+        this.mockMvc.perform(get("/v1/genres"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("The resource already exists."));
+    }
+
+    @Test
+    @WithMockUser
     void unknownPath_returnsNotFoundErrorBody() throws Exception
     {
         this.mockMvc.perform(get("/v1/does-not-exist"))
@@ -213,5 +274,10 @@ class ReferenceDataControllerTest
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.status").value(405))
                 .andExpect(jsonPath("$.error").value("Method Not Allowed"));
+    }
+
+    private static UncategorizedSQLException signal(String driverMessage)
+    {
+        return new UncategorizedSQLException("call", "CALL sp_example()", new SQLException(driverMessage, "45000"));
     }
 }
