@@ -1,14 +1,17 @@
 package com.streamflix.api.auth;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 @Configuration
 public class SecurityConfig
@@ -31,7 +34,10 @@ public class SecurityConfig
     };
 
     @Bean
-    public SecurityFilterChain appChain(HttpSecurity http)
+    public SecurityFilterChain appChain(HttpSecurity http,
+                                        AuthRepository authRepository,
+                                        TokenGenerator tokenGenerator,
+                                        @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver)
     {
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -42,9 +48,18 @@ public class SecurityConfig
                         .requestMatchers(OPEN_PATHS).permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
-                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+                        .authenticationEntryPoint((request, response, exception) ->
+                                resolver.resolveException(request, response, null, exception))
+                        .accessDeniedHandler((request, response, exception) ->
+                                resolver.resolveException(request, response, null, exception)))
+                .addFilterBefore(new TokenAuthenticationFilter(authRepository, tokenGenerator), UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
 
+    @Bean
+    public PasswordEncoder passwordEncoder()
+    {
+        return new BCryptPasswordEncoder();
+    }
 }
