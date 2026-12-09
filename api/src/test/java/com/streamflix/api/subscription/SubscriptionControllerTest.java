@@ -12,6 +12,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import com.streamflix.api.common.GlobalExceptionHandler;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -32,7 +33,7 @@ public class SubscriptionControllerTest {
 
         this.mockMvc = MockMvcBuilders
                 .standaloneSetup(controller)
-                .setControllerAdvice(new SubscriptionExceptionHandler())
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 
@@ -94,7 +95,7 @@ public class SubscriptionControllerTest {
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.error").value("Not Found"))
                 .andExpect(jsonPath("$.message").value(
-                        "Subscription not found"
+                        "The requested resource was not found."
                 ))
                 .andExpect(jsonPath("$.path").value(
                         "/v1/subscriptions/999999"
@@ -125,7 +126,7 @@ public class SubscriptionControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value(
-                        "Subscription is already cancelled"
+                        "The request conflicts with the current state of the resource."
                 ));
     }
 
@@ -187,7 +188,7 @@ public class SubscriptionControllerTest {
                 .andExpect(xpath("/error/status").string("404"))
                 .andExpect(xpath("/error/error").string("Not Found"))
                 .andExpect(xpath("/error/message").string(
-                        "Subscription not found"
+                        "The requested resource was not found."
                 ))
                 .andExpect(xpath("/error/path").string(
                         "/v1/subscriptions/999999"
@@ -205,8 +206,9 @@ public class SubscriptionControllerTest {
                                 .accept(MediaType.APPLICATION_JSON)
                 )
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(
-                        "Subscription id must be a valid integer"
+                .andExpect(jsonPath("$.message").value("Validation failed."))
+                .andExpect(jsonPath("$.details[0].issue").value(
+                        "must be of type int"
                 ));
 
         verifyNoInteractions(this.repository);
