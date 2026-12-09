@@ -141,7 +141,7 @@ BEGIN
 
     IF v_plan_id IS NULL THEN
         SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'INVALID_PLAN';
+            SET MESSAGE_TEXT = 'BAD_REQUEST: Plan must be SD, HD or UHD';
     END IF;
 
     -- find and lock the account's subscription
@@ -161,12 +161,12 @@ BEGIN
     -- a trial uses the take-out procedure to become a paid subscription
     IF v_ended_at IS NOT NULL OR v_current_plan_id IS NULL THEN
         SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'SUBSCRIPTION_NOT_ACTIVE';
+            SET MESSAGE_TEXT = 'CONFLICT: Only an open paid subscription can change plan';
     END IF;
 
     IF v_current_plan_id = v_plan_id THEN
         SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'PLAN_UNCHANGED';
+            SET MESSAGE_TEXT = 'CONFLICT: The selected plan is already active';
     END IF;
 
     -- both periods meet at the same time
