@@ -108,10 +108,106 @@ END //
 
 DELIMITER ;
 
+-- changes the paid plan and keeps the previous period for history
+DELIMITER //
 
--- the api can read the view and call the cancellation procedure
+CREATE PROCEDURE sp_change_subscription(
+    IN p_account_id INT,
+    IN p_subscription_id INT,
+    IN p_plan VARCHAR(100)
+)
+BEGIN
+    DECLARE v_plan_id INT DEFAULT NULL;
+    DECLARE v_subscription_id INT DEFAULT NULL;
+    DECLARE v_current_plan_id INT;
+    DECLARE v_ended_at DATETIME;
+    DECLARE v_changed_at DATETIME;
+    DECLARE v_new_subscription_id INT;
+
+    -- undo all changes if something fails
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    START TRANSACTION;
+
+    -- find the selected plan
+    SELECT id
+    INTO v_plan_id
+    FROM subscription_type
+    WHERE name = p_plan;
+
+    IF v_plan_id IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'BAD_REQUEST: Plan must be SD, HD or UHD';
+    END IF;
+
+    -- find and lock the account's subscription
+    SELECT id, subscription_type_id, ended_at
+    INTO v_subscription_id, v_current_plan_id, v_ended_at
+    FROM subscription
+    WHERE id = p_subscription_id
+        AND account_id = p_account_id
+    FOR UPDATE;
+
+    IF v_subscription_id IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'NOT_FOUND';
+    END IF;
+
+    -- only an open paid subscription can change plan
+    -- a trial uses the take-out procedure to become a paid subscription
+    IF v_ended_at IS NOT NULL OR v_current_plan_id IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'CONFLICT: Only an open paid subscription can change plan';
+    END IF;
+
+    IF v_current_plan_id = v_plan_id THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'CONFLICT: The selected plan is already active';
+    END IF;
+
+    -- both periods meet at the same time
+    SET v_changed_at = UTC_TIMESTAMP();
+
+    UPDATE subscription
+    SET ended_at = v_changed_at
+    WHERE id = v_subscription_id;
+
+    INSERT INTO subscription (
+        account_id,
+        subscription_type_id,
+        started_at,
+        ended_at
+    )
+    VALUES (
+        p_account_id,
+        v_plan_id,
+        v_changed_at,
+        NULL
+    );
+
+    -- get the id created for the new period
+    SET v_new_subscription_id = LAST_INSERT_ID();
+
+    COMMIT;
+
+    -- return the new subscription
+    SELECT *
+    FROM v_api_subscription
+    WHERE id = v_new_subscription_id;
+END //
+
+DELIMITER ;
+
+-- the api can read the view and call the subscription procedures
 GRANT SELECT ON streamflix.v_api_subscription
     TO 'api_user_account'@'%';
 
 GRANT EXECUTE ON PROCEDURE streamflix.sp_cancel_subscription
+TO 'api_user_account'@'%';
+
+GRANT EXECUTE ON PROCEDURE streamflix.sp_change_subscription
 TO 'api_user_account'@'%';
