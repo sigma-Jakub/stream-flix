@@ -15,11 +15,15 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import com.streamflix.api.common.GlobalExceptionHandler;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
+import java.util.Optional;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+
 
 public class SubscriptionControllerTest {
 
@@ -460,5 +464,250 @@ public class SubscriptionControllerTest {
                 .andExpect(xpath("/subscription/trialEndsAt").doesNotExist());
 
         verify(this.repository).changeSubscription(7, 3, "UHD");
+    }
+
+    @Test
+    void listSubscriptions_accountHolder_returnsPage() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "3",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        SubscriptionResponse active = new SubscriptionResponse(
+                2,
+                "HD",
+                "ACTIVE",
+                null,
+                null
+        );
+
+        SubscriptionResponse trial = new SubscriptionResponse(
+                1,
+                null,
+                "TRIAL",
+                Instant.parse("2026-12-22T10:00:00Z"),
+                null
+        );
+
+        when(this.repository.findByAccountId(3, 0, 20))
+                .thenReturn(List.of(active, trial));
+        when(this.repository.countByAccountId(3))
+                .thenReturn(2);
+
+        this.mockMvc.perform(
+                        get("/v1/subscriptions")
+                                .principal(authentication)
+                                .accept(MediaType.APPLICATION_JSON)
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.totalPages").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(2))
+                .andExpect(jsonPath("$.content[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.content[1].id").value(1))
+                .andExpect(jsonPath("$.content[1].status").value("TRIAL"));
+
+        verify(this.repository).findByAccountId(3, 0, 20);
+        verify(this.repository).countByAccountId(3);
+    }
+
+    @Test
+    void listSubscriptions_missingAuthentication_returns401() throws Exception
+    {
+        this.mockMvc.perform(
+                        get("/v1/subscriptions")
+                                .accept(MediaType.APPLICATION_JSON)
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(this.repository);
+    }
+
+    @Test
+    void listSubscriptions_contentManager_returns403() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "6",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_CONTENT_MANAGER"))
+        );
+
+        this.mockMvc.perform(
+                        get("/v1/subscriptions")
+                                .principal(authentication)
+                                .accept(MediaType.APPLICATION_JSON)
+                )
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(this.repository);
+    }
+
+    @Test
+    void getSubscription_accountHolder_returnsSubscription() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "3",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        SubscriptionResponse subscription = new SubscriptionResponse(
+                1,
+                "HD",
+                "ACTIVE",
+                null,
+                null
+        );
+
+        when(this.repository.findById(3, 1))
+                .thenReturn(Optional.of(subscription));
+
+        this.mockMvc.perform(
+                        get("/v1/subscriptions/1")
+                                .principal(authentication)
+                                .accept(MediaType.APPLICATION_JSON)
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.plan").value("HD"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        verify(this.repository).findById(3, 1);
+    }
+
+    @Test
+    void getSubscription_notFound_returns404() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "3",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        when(this.repository.findById(3, 999))
+                .thenReturn(Optional.empty());
+
+        this.mockMvc.perform(
+                        get("/v1/subscriptions/999")
+                                .principal(authentication)
+                                .accept(MediaType.APPLICATION_JSON)
+                )
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        verify(this.repository).findById(3, 999);
+    }
+
+    @Test
+    void getSubscription_invalidId_returns400() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "3",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        this.mockMvc.perform(
+                        get("/v1/subscriptions/0")
+                                .principal(authentication)
+                                .accept(MediaType.APPLICATION_JSON)
+                )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        verifyNoInteractions(this.repository);
+    }
+
+    @Test
+    void getSubscription_xmlRequest_returnsXml() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "3",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        SubscriptionResponse subscription = new SubscriptionResponse(
+                1,
+                "HD",
+                "ACTIVE",
+                null,
+                null
+        );
+
+        when(this.repository.findById(3, 1))
+                .thenReturn(Optional.of(subscription));
+
+        this.mockMvc.perform(
+                        get("/v1/subscriptions/1")
+                                .principal(authentication)
+                                .accept(MediaType.APPLICATION_XML)
+                )
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
+                .andExpect(xpath("/subscription/id").string("1"))
+                .andExpect(xpath("/subscription/plan").string("HD"))
+                .andExpect(xpath("/subscription/status").string("ACTIVE"));
+
+        verify(this.repository).findById(3, 1);
+    }
+
+    @Test
+    void listPlans_public_returnsJsonPage() throws Exception
+    {
+        PlanResponse sd = new PlanResponse("SD", List.of("SD"), new BigDecimal("7.99"), "EUR");
+        PlanResponse hd = new PlanResponse("HD", List.of("SD", "HD"), new BigDecimal("10.99"), "EUR");
+        PlanResponse uhd = new PlanResponse("UHD", List.of("SD", "HD", "UHD"), new BigDecimal("13.99"), "EUR");
+
+        when(this.repository.findPlans(0, 20))
+                .thenReturn(List.of(sd, hd, uhd));
+        when(this.repository.countPlans())
+                .thenReturn(3);
+
+        this.mockMvc.perform(
+                        get("/v1/subscriptions/plans")
+                                .accept(MediaType.APPLICATION_JSON)
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.content[0].plan").value("SD"))
+                .andExpect(jsonPath("$.content[0].monthlyPrice").value(7.99))
+                .andExpect(jsonPath("$.content[0].currency").value("EUR"))
+                .andExpect(jsonPath("$.content[1].plan").value("HD"))
+                .andExpect(jsonPath("$.content[1].qualities[1]").value("HD"))
+                .andExpect(jsonPath("$.content[2].plan").value("UHD"));
+
+        verify(this.repository).findPlans(0, 20);
+        verify(this.repository).countPlans();
+    }
+
+    @Test
+    void listPlans_xmlRequest_returnsXmlPage() throws Exception
+    {
+        PlanResponse sd = new PlanResponse("SD", List.of("SD"), new BigDecimal("7.99"), "EUR");
+
+        when(this.repository.findPlans(0, 20))
+                .thenReturn(List.of(sd));
+        when(this.repository.countPlans())
+                .thenReturn(1);
+
+        this.mockMvc.perform(
+                        get("/v1/subscriptions/plans")
+                                .accept(MediaType.APPLICATION_XML)
+                )
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
+                .andExpect(xpath("/page/totalElements").string("1"))
+                .andExpect(xpath("/page/content/item[1]/plan").string("SD"))
+                .andExpect(xpath("/page/content/item[1]/qualities/item[1]").string("SD"))
+                .andExpect(xpath("/page/content/item[1]/monthlyPrice").number(7.99))
+                .andExpect(xpath("/page/content/item[1]/currency").string("EUR"));
+
+        verify(this.repository).findPlans(0, 20);
+        verify(this.repository).countPlans();
     }
 }
