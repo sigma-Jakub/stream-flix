@@ -58,6 +58,16 @@ FROM subscription
                        AND invitation_discount.starts_at <= UTC_TIMESTAMP()
                        AND invitation_discount.ends_at > UTC_TIMESTAMP();
 
+-- shows the available subscription plans, their price and quality rank
+CREATE OR REPLACE VIEW v_api_plan AS
+SELECT
+    subscription_type.id,
+    subscription_type.name AS plan,
+    quality.quality_rank AS max_quality_rank,
+    subscription_type.monthly_price
+FROM subscription_type
+JOIN quality
+    ON subscription_type.maximum_quality_id = quality.id;
 
 -- cancels a subscription belonging to the logged-in account
 DELIMITER //
@@ -211,3 +221,6 @@ TO 'api_user_account'@'%';
 
 GRANT EXECUTE ON PROCEDURE streamflix.sp_change_subscription
 TO 'api_user_account'@'%';
+
+GRANT SELECT ON streamflix.v_api_plan
+    TO 'api_user_account'@'%';
