@@ -1,8 +1,10 @@
 package com.streamflix.api.auth;
 
+import org.springframework.jdbc.core.CallableStatementCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
@@ -45,5 +47,20 @@ public class AuthRepository
     public void revokeAccessToken(String tokenHash)
     {
         this.jdbcTemplate.update("CALL sp_revoke_access_token(?)", tokenHash);
+    }
+
+    public int registerAccount(String email, String passwordHash, String tokenHash, LocalDateTime expiresAt)
+    {
+        return this.jdbcTemplate.execute("{CALL sp_register_account(?, ?, ?, ?, ?)}",
+                (CallableStatementCallback<Integer>) cs ->
+                {
+                    cs.setString(1, email);
+                    cs.setString(2, passwordHash);
+                    cs.setString(3, tokenHash);
+                    cs.setObject(4, expiresAt);
+                    cs.registerOutParameter(5, Types.INTEGER);
+                    cs.execute();
+                    return cs.getInt(5);
+                });
     }
 }
