@@ -26,6 +26,7 @@ public class SecurityConfig
             "/swagger-ui.html",
             "/swagger-ui/**",
             "/v3/api-docs/**",
+            "/openapi.yaml",
     };
 
     private static final String[] POST_OPEN_PATHS = {
