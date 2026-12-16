@@ -24,13 +24,19 @@ public class AuthService
     private final TokenGenerator tokenGenerator;
     private final PasswordEncoder passwordEncoder;
     private final PwnedPasswordsClient pwnedPasswordsClient;
+    private final ActivationMailer activationMailer;
 
-    public AuthService(AuthRepository authRepository, TokenGenerator tokenGenerator, PasswordEncoder passwordEncoder, PwnedPasswordsClient pwnedPasswordsClient)
+    public AuthService(AuthRepository authRepository,
+                       TokenGenerator tokenGenerator,
+                       PasswordEncoder passwordEncoder,
+                       PwnedPasswordsClient pwnedPasswordsClient,
+                       ActivationMailer activationMailer)
     {
         this.authRepository = authRepository;
         this.tokenGenerator = tokenGenerator;
         this.passwordEncoder = passwordEncoder;
         this.pwnedPasswordsClient = pwnedPasswordsClient;
+        this.activationMailer = activationMailer;
     }
 
     public Token login(String email, String password)
@@ -79,6 +85,8 @@ public class AuthService
         LocalDateTime expiresAt = LocalDateTime.now(ZoneOffset.UTC).plusSeconds(ACTIVATION_EXPIRY_IN_SECONDS);
 
         int accountId = this.authRepository.registerAccount(email, passwordHash, tokenHash, expiresAt);
+
+        this.activationMailer.sendActivationMail(email, token);
 
         return new Account(accountId, email, false);
     }
