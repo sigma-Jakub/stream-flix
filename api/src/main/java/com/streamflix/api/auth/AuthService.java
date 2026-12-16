@@ -15,6 +15,7 @@ public class AuthService
     private static final String STATUS_PENDING = "pending";
     private static final String STATUS_DEACTIVATED = "deactivated";
     private static final int TOKEN_EXPIRY_IN_SECONDS = 28800;
+    private static final int ACTIVATION_EXPIRY_IN_SECONDS = 86400;
     private static final String TOKEN_TYPE = "Bearer";
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String WRONG_CREDENTIALS = "Wrong email or password";
@@ -60,5 +61,17 @@ public class AuthService
     public void logout(String authorizationHeader)
     {
         this.authRepository.revokeAccessToken(this.tokenGenerator.hash(authorizationHeader.substring(BEARER_PREFIX.length())));
+    }
+
+    public Account register(String email, String password)
+    {
+        String passwordHash = this.passwordEncoder.encode(password);
+        String token = this.tokenGenerator.newToken();
+        String tokenHash = this.tokenGenerator.hash(token);
+        LocalDateTime expiresAt = LocalDateTime.now(ZoneOffset.UTC).plusSeconds(ACTIVATION_EXPIRY_IN_SECONDS);
+
+        int accountId = this.authRepository.registerAccount(email, passwordHash, tokenHash, expiresAt);
+
+        return new Account(accountId, email, false);
     }
 }
