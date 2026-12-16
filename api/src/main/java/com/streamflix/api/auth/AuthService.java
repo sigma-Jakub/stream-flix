@@ -1,5 +1,6 @@
 package com.streamflix.api.auth;
 
+import com.streamflix.api.common.FieldValidationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -22,12 +23,14 @@ public class AuthService
     private final AuthRepository authRepository;
     private final TokenGenerator tokenGenerator;
     private final PasswordEncoder passwordEncoder;
+    private final PwnedPasswordsClient pwnedPasswordsClient;
 
-    public AuthService(AuthRepository authRepository, TokenGenerator tokenGenerator, PasswordEncoder passwordEncoder)
+    public AuthService(AuthRepository authRepository, TokenGenerator tokenGenerator, PasswordEncoder passwordEncoder, PwnedPasswordsClient pwnedPasswordsClient)
     {
         this.authRepository = authRepository;
         this.tokenGenerator = tokenGenerator;
         this.passwordEncoder = passwordEncoder;
+        this.pwnedPasswordsClient = pwnedPasswordsClient;
     }
 
     public Token login(String email, String password)
@@ -65,6 +68,11 @@ public class AuthService
 
     public Account register(String email, String password)
     {
+        if (this.pwnedPasswordsClient.isLeaked(password))
+        {
+            throw new FieldValidationException("password", "leaked", "This password has appeared in a known data breach. Choose another one.");
+        }
+
         String passwordHash = this.passwordEncoder.encode(password);
         String token = this.tokenGenerator.newToken();
         String tokenHash = this.tokenGenerator.hash(token);
