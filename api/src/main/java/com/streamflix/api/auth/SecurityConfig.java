@@ -46,6 +46,7 @@ public class SecurityConfig
                         .requestMatchers(HttpMethod.POST, POST_OPEN_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, GET_OPEN_PATHS).permitAll()
                         .requestMatchers(OPEN_PATHS).permitAll()
+                        .requestMatchers("/v1/profiles").hasRole("ACCOUNT_HOLDER")
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, exception) ->
