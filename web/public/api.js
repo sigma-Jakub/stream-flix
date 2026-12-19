@@ -133,6 +133,15 @@
     return tokenResponse;
   }
 
+  async function logout() {
+    try {
+      await request('/auth/tokens/current', { method: 'DELETE' });
+    } finally {
+      // Always sign out locally, even when the server cannot be reached.
+      clearSession();
+    }
+  }
+
   function getRole() {
     if (expiresAt && Date.now() >= expiresAt) {
       clearSession();
@@ -143,6 +152,7 @@
   const api = {
     request: request,
     login: login,
+    logout: logout,
     getRole: getRole,
     clearSession: clearSession
   };

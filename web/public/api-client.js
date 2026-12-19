@@ -103,7 +103,7 @@
       throw error;
     }
 
-    return { request: request, session: session, signOut: api.clearSession };
+    return { request: request, session: session, signOut: api.logout };
   }
 
   const library = { createClient: createClient };

@@ -1656,12 +1656,21 @@
       if (a === 'retry') {
         await render();
       } else if (a === 'logout') {
-        await savePlayback();
         if (player) {
           clearInterval(player.timer);
         }
+        try {
+          await savePlayback();
+        } catch (error) {
+          // A failed progress update should never prevent sign-out.
+          console.warn('Could not save playback before signing out.', error);
+        }
         player = null;
-        client.signOut();
+        try {
+          await client.signOut();
+        } catch (error) {
+          console.warn('Could not confirm sign-out on the server.', error);
+        }
         selectedProfile = null;
         invitationFeedback = '';
         notification.hidden = true;
