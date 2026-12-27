@@ -50,7 +50,7 @@ public class SubscriptionRepository
                 LIMIT ? OFFSET ?
                 """;
 
-        return this.jdbcTemplate.query(sql, this::mapSubscription, accountId, size, page * size);
+        return this.jdbcTemplate.query(sql, this::mapSubscription, accountId, size, (long) page * size);
     }
 
     // counts all subscriptions for the logged-in account (for pagination)
@@ -99,7 +99,7 @@ public class SubscriptionRepository
                 LIMIT ? OFFSET ?
                 """;
 
-        return this.jdbcTemplate.query(sql, this::mapPlan, size, page * size);
+        return this.jdbcTemplate.query(sql, this::mapPlan, size, (long) page * size);
     }
 
     // counts all available subscription plans (for pagination)

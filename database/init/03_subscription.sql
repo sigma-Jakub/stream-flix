@@ -15,9 +15,9 @@ SELECT
     -- no paid plan means trial
     -- paid subscriptions are active until they have an end date
     CASE
+        WHEN subscription.ended_at IS NOT NULL THEN 'CANCELLED'
         WHEN subscription.subscription_type_id IS NULL THEN 'TRIAL'
-        WHEN subscription.ended_at IS NULL THEN 'ACTIVE'
-        ELSE 'CANCELLED'
+        ELSE 'ACTIVE'
         END AS status,
 
     -- only trial rows show the trial expiry

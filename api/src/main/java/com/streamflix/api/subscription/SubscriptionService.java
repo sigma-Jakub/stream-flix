@@ -4,6 +4,7 @@ import com.streamflix.api.common.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +20,7 @@ public class SubscriptionService
     }
 
     // lists the available subscription plans
+    @Transactional (readOnly = true)
     public Page<PlanResponse> listPlans(int page, int size)
     {
         List<PlanResponse> plans = this.subscriptionRepository.findPlans(page, size);
@@ -28,6 +30,7 @@ public class SubscriptionService
     }
 
     // lists the logged-in account's subscriptions (including trial)
+    @Transactional (readOnly = true)
     public Page<SubscriptionResponse> listSubscriptions(int accountId, int page, int size)
     {
         List<SubscriptionResponse> subscriptions = this.subscriptionRepository.findByAccountId(accountId, page, size);
