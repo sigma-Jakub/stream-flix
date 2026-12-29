@@ -212,6 +212,128 @@ END //
 
 DELIMITER ;
 
+    -- takes out a paid subscription and activates an invitation discount if eligible
+DELIMITER //
+
+CREATE PROCEDURE sp_take_out_subscription(
+    IN p_account_id INT,
+    IN p_plan VARCHAR(100)
+)
+BEGIN
+    DECLARE v_plan_id INT DEFAULT NULL;
+    DECLARE v_open_subscription_id INT DEFAULT NULL;
+    DECLARE v_open_plan_id INT DEFAULT NULL;
+    DECLARE v_now DATETIME;
+    DECLARE v_new_subscription_id INT;
+    DECLARE v_invitation_id INT DEFAULT NULL;
+    DECLARE v_inviter_account_id INT DEFAULT NULL;
+    DECLARE v_existing_discounts INT DEFAULT 0;
+
+    -- ignore empty SELECT INTO results (for example, no open trial or no invitation)
+    DECLARE CONTINUE HANDLER FOR NOT FOUND BEGIN END;
+
+    -- undo all changes if something fails
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+BEGIN
+ROLLBACK;
+RESIGNAL;
+END;
+
+START TRANSACTION;
+
+-- find the selected plan
+SELECT id
+INTO v_plan_id
+FROM subscription_type
+WHERE name = p_plan;
+
+IF v_plan_id IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'BAD_REQUEST: Plan must be SD, HD or UHD';
+END IF;
+
+    -- check if the account already has an open subscription (trial or paid)
+SELECT id, subscription_type_id
+INTO v_open_subscription_id, v_open_plan_id
+FROM subscription
+WHERE account_id = p_account_id
+  AND ended_at IS NULL
+    FOR UPDATE;
+
+-- reject if a paid subscription is already active
+IF v_open_subscription_id IS NOT NULL AND v_open_plan_id IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'CONFLICT: A paid subscription is already active';
+END IF;
+
+    SET v_now = UTC_TIMESTAMP();
+
+    -- close an open trial before starting the paid subscription
+    IF v_open_subscription_id IS NOT NULL THEN
+UPDATE subscription
+SET ended_at = v_now
+WHERE id = v_open_subscription_id;
+END IF;
+
+    -- create the new paid subscription
+INSERT INTO subscription (
+    account_id,
+    subscription_type_id,
+    started_at,
+    ended_at
+)
+VALUES (
+           p_account_id,
+           v_plan_id,
+           v_now,
+           NULL
+       );
+
+SET v_new_subscription_id = LAST_INSERT_ID();
+
+    -- check if this account accepted an invitation that has not been rewarded yet
+SELECT id, inviter_account_id
+INTO v_invitation_id, v_inviter_account_id
+FROM invitation
+WHERE invitee_account_id = p_account_id
+  AND status = 'accepted'
+    FOR UPDATE;
+
+IF v_invitation_id IS NOT NULL THEN
+        -- each account can only receive an invitation discount once
+SELECT COUNT(*)
+INTO v_existing_discounts
+FROM invitation_discount
+WHERE account_id IN (p_account_id, v_inviter_account_id);
+
+IF v_existing_discounts = 0 THEN
+            INSERT INTO invitation_discount (
+                invitation_id,
+                account_id,
+                starts_at,
+                ends_at,
+                monthly_amount
+            )
+            VALUES
+                (v_invitation_id, p_account_id, v_now, DATE_ADD(v_now, INTERVAL 3 MONTH), 2.00),
+                (v_invitation_id, v_inviter_account_id, v_now, DATE_ADD(v_now, INTERVAL 3 MONTH), 2.00);
+
+UPDATE invitation
+SET status = 'rewarded'
+WHERE id = v_invitation_id;
+END IF;
+END IF;
+
+COMMIT;
+
+-- return the new subscription (including the new discount, if applied)
+SELECT *
+FROM v_api_subscription
+WHERE id = v_new_subscription_id;
+END //
+
+DELIMITER ;
+
 -- the api can read the view and call the subscription procedures
 GRANT SELECT ON streamflix.v_api_subscription
     TO 'api_user_account'@'%';
@@ -224,3 +346,6 @@ TO 'api_user_account'@'%';
 
 GRANT SELECT ON streamflix.v_api_plan
     TO 'api_user_account'@'%';
+
+GRANT EXECUTE ON PROCEDURE streamflix.sp_take_out_subscription
+TO 'api_user_account'@'%';
