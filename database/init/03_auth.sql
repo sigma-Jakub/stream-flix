@@ -76,6 +76,31 @@ BEGIN
       AND revoked_at IS NULL;
 END //
 
+CREATE PROCEDURE sp_register_account(
+    IN p_email VARCHAR(254),
+    IN p_password_hash VARCHAR(255),
+    IN p_token_hash CHAR(64),
+    IN p_expires_at DATETIME,
+    OUT p_account_id INT
+)
+BEGIN
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    START TRANSACTION;
+
+    INSERT INTO account (email, password_hash) VALUES (p_email, p_password_hash);
+    SET p_account_id = LAST_INSERT_ID();
+
+    INSERT INTO verification_token (account_id, token_hash, purpose, expires_at)
+    VALUES (p_account_id, p_token_hash, 'activation', p_expires_at);
+
+    COMMIT;
+END //
+
 DELIMITER ;
 
 GRANT SELECT ON streamflix.v_api_login_account TO 'api_user_account'@'%';
@@ -88,4 +113,7 @@ GRANT EXECUTE ON PROCEDURE streamflix.sp_create_access_token
     TO 'api_user_account'@'%';
 
 GRANT EXECUTE ON PROCEDURE streamflix.sp_revoke_access_token
+    TO 'api_user_account'@'%';
+
+GRANT EXECUTE ON PROCEDURE streamflix.sp_register_account
     TO 'api_user_account'@'%';

@@ -29,4 +29,11 @@ public class AuthController
         this.authService.logout(authorizationHeader);
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
     }
+
+    @PostMapping("/registrations")
+    public ResponseEntity<Account> register(@Valid @RequestBody RegistrationRequest request)
+    {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(this.authService.register(request.email(), request.password()));
+    }
 }

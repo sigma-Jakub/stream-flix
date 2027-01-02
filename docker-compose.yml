@@ -5,6 +5,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mariadb://db:3306/${DB_NAME:-streamflix}
       SPRING_DATASOURCE_USERNAME: ${API_DB_USER:-api_user_account}
       SPRING_DATASOURCE_PASSWORD: ${API_DB_PASSWORD:-api_password}
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: 1025
     ports:
       - "${API_PORT:-8080}:8080"
     depends_on:
@@ -35,5 +37,10 @@ services:
       retries: 10
       start_period: 30s
 
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
 volumes:
   db-data:

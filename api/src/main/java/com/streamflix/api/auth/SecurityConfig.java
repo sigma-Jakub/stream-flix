@@ -18,11 +18,15 @@ public class SecurityConfig
 {
     private static final String[] OPEN_PATHS = {
             "/actuator/health",
-            "/error"
+            "/error",
     };
 
     private static final String[] GET_OPEN_PATHS = {
-            "/v1/subscriptions/plans"
+            "/v1/subscriptions/plans",
+            "/swagger-ui.html",
+            "/swagger-ui/**",
+            "/v3/api-docs/**",
+            "/openapi.yaml",
     };
 
     private static final String[] POST_OPEN_PATHS = {

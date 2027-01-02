@@ -88,6 +88,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler
                 .body(this.buildErrorResponse(status, "The resource already exists.", request.getRequestURI(), List.of()));
     }
 
+    @ExceptionHandler(FieldValidationException.class)
+    public ResponseEntity<ErrorResponse> handleFieldValidationException(FieldValidationException ex, HttpServletRequest request)
+    {
+        HttpStatus status = HttpStatus.BAD_REQUEST;
+
+        return ResponseEntity.status(status)
+                .body(this.buildErrorResponse(status, ex.getMessage(), request.getRequestURI(),
+                        List.of(new ErrorDetail(ex.getField(), ex.getIssue()))));
+    }
+
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<ErrorResponse> handleDataAccessException(DataAccessException ex, HttpServletRequest request)
     {
