@@ -113,8 +113,10 @@
 <legend>${escape(label)}</legend>
 <div class="checks">${values
       .map(function (v) {
+        const value = Array.isArray(v) ? v[0] : v;
+        const label = Array.isArray(v) ? v[1] : v;
         return `<label>
-<input type="checkbox" name="${name}" value="${escape(v)}"${chosen.includes(v) ? ' checked' : ''}>${escape(v)}</label>`;
+<input type="checkbox" name="${name}" value="${escape(value)}"${chosen.includes(value) ? ' checked' : ''}>${escape(label)}</label>`;
       })
       .join('')}</div>
 </fieldset>`;
@@ -517,6 +519,17 @@
               image: ''
             })
       ]);
+      // The demo stores ages directly. The real API uses classification IDs.
+      const ages = choices.ages.map(function (item) {
+        const age = demoMode ? item : item.minimumAge;
+        return [demoMode ? age : item.id, age === 0 ? 'All ages' : age + '+'];
+      });
+      const selectedAge = demoMode ? item.age : item.ageClassificationId || ages[ages.length - 1][0];
+      const imageField = demoMode
+        ? `<input type="hidden" name="image" value="${escape(item.image)}">` +
+          field('Optional profile image', 'imageFile', '', 'file', 'accept="image/png,image/jpeg,image/webp"') +
+          '<p class="muted">PNG, JPEG or WebP, up to 1 MB.</p>'
+        : field('Profile image URL (optional)', 'image', item.image, 'url', 'maxlength="2048" placeholder="https://example.com/image.jpg"');
       return (
         heading(
           p.id ? 'Edit profile' : 'Create a profile',
@@ -525,21 +538,13 @@
         form(
           'profile',
           `<input type="hidden" name="id" value="${escape(p.id || '')}">
-<input type="hidden" name="image" value="${escape(item.image)}">
 <div class="profile-layout">
 <div>
-<div id="image-preview">${avatar(item)}</div>${field('Optional profile image', 'imageFile', '', 'file', 'accept="image/png,image/jpeg,image/webp"')}<p class="muted">PNG, JPEG or WebP, up to 1 MB.</p>
+<div id="image-preview">${avatar(item)}</div>${imageField}
 </div>
 <div>` +
-            field('Profile name', 'name', item.name, 'text', 'required maxlength="60"') +
-            select(
-              'Age category',
-              'age',
-              choices.ages.map(function (a) {
-                return [a, a === 0 ? 'All ages' : a + '+'];
-              }),
-              item.age
-            ) +
+            field('Profile name', 'name', item.name, 'text', 'required maxlength="100"') +
+            select('Age category', 'age', ages, selectedAge) +
             submit('Save profile', link('Cancel', 'manage-profiles')) +
             (p.id
               ? `<div class="button-row section">${link('Preferences', 'preferences', {
@@ -564,8 +569,15 @@
         client.request('preferences', {
           profileId: id
         }),
-        client.request('options')
+        client.request('options', { preferences: true })
       ]);
+      const allowedAges = demoMode ? choices.ages : choices.ages
+        .filter(function (age) {
+          return age.minimumAge <= profile.age;
+        })
+        .map(function (age) {
+          return [age.id, age.minimumAge === 0 ? 'All ages' : age.minimumAge + '+'];
+        });
       return (
         heading('Profile preferences', `Choose what appears for ${profile.name}.`) +
         form(
@@ -583,8 +595,8 @@
               pref.type
             ) +
             `<div class="form-grid">` +
-            select('Minimum age classification', 'minAge', choices.ages, pref.minAge) +
-            select('Maximum age classification', 'maxAge', choices.ages, pref.maxAge) +
+            select('Minimum age classification', 'minAge', allowedAges, pref.minAge) +
+            select('Maximum age classification', 'maxAge', allowedAges, pref.maxAge) +
             '</div><br>' +
             checks(
               'Exclude viewing guidelines',
@@ -1593,7 +1605,10 @@
         toast('Password updated. Log in using your new password.');
         go('login');
       } else if (kind === 'profile') {
-        await client.request('saveProfile', p);
+        const saved = await client.request('saveProfile', p);
+        if (!demoMode && selectedProfile && selectedProfile.id === saved.id) {
+          selectedProfile = saved;
+        }
         toast('Profile saved.');
         go('manage-profiles');
       } else if (kind === 'preferences') {
@@ -1690,7 +1705,7 @@
       } else if (a === 'profile-delete') {
         openModal(
           'Delete ' + el.dataset.name + '?',
-          '<p>This profile will be removed. Other profiles and the account remain available.</p>',
+          '<p>This will permanently remove the profile, preferences, watch list and viewing history. Other profiles will be kept.</p>',
           async function () {
             await client.request('deleteProfile', {
               id: el.dataset.id
