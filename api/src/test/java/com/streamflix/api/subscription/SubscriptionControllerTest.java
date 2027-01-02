@@ -13,6 +13,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import com.streamflix.api.common.GlobalExceptionHandler;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Instant;
@@ -23,9 +24,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 
-public class SubscriptionControllerTest {
+public class SubscriptionControllerTest
+{
 
     private SubscriptionRepository repository;
     private MockMvc mockMvc;
@@ -142,7 +145,7 @@ public class SubscriptionControllerTest {
     {
         var authentication = new UsernamePasswordAuthenticationToken("3", null, List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER")));
 
-       this.mockMvc.perform(
+        this.mockMvc.perform(
                         delete("/v1/subscriptions/0")
                                 .principal(authentication)
                                 .accept(MediaType.APPLICATION_JSON)
@@ -710,4 +713,156 @@ public class SubscriptionControllerTest {
         verify(this.repository).findPlans(0, 20);
         verify(this.repository).countPlans();
     }
+
+    @Test
+    void createSubscription_validPlan_returns201AndLocation() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "1",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        SubscriptionResponse subscription = new SubscriptionResponse(
+                11,
+                "HD",
+                "ACTIVE",
+                null,
+                null
+        );
+
+        when(this.repository.takeOutSubscription(1, "HD"))
+                .thenReturn(subscription);
+
+        this.mockMvc.perform(
+                        post("/v1/subscriptions")
+                                .principal(authentication)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                                .content("{\"plan\":\"HD\"}")
+                )
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/v1/subscriptions/11"))
+                .andExpect(jsonPath("$.id").value(11))
+                .andExpect(jsonPath("$.plan").value("HD"))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        verify(this.repository).takeOutSubscription(1, "HD");
+    }
+
+    @Test
+    void createSubscription_alreadyActive_returns409() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "3",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        SQLException sqlError = new SQLException(
+                "(conn=22) CONFLICT: A paid subscription is already active",
+                "45000",
+                1644
+        );
+
+        doThrow(new UncategorizedSQLException(
+                "take out subscription",
+                "CALL sp_take_out_subscription(?, ?)",
+                sqlError
+        ))
+                .when(this.repository)
+                .takeOutSubscription(3, "HD");
+
+        this.mockMvc.perform(
+                        post("/v1/subscriptions")
+                                .principal(authentication)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                                .content("{\"plan\":\"HD\"}")
+                )
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("A paid subscription is already active"));
+    }
+
+    @Test
+    void createSubscription_invalidPlan_returns400() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "1",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        this.mockMvc.perform(
+                        post("/v1/subscriptions")
+                                .principal(authentication)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                                .content("{\"plan\":\"4K\"}")
+                )
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.details[0].field").value("plan"));
+
+        verifyNoInteractions(this.repository);
+    }
+
+    @Test
+    void createSubscription_missingAuthentication_returns401() throws Exception
+    {
+        this.mockMvc.perform(
+                        post("/v1/subscriptions")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .accept(MediaType.APPLICATION_JSON)
+                                .content("{\"plan\":\"HD\"}")
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(this.repository);
+    }
+
+    @Test
+    void createSubscription_xmlWithDiscount_returns201Xml() throws Exception
+    {
+        var authentication = new UsernamePasswordAuthenticationToken(
+                "7",
+                null,
+                List.of(new SimpleGrantedAuthority("ROLE_ACCOUNT_HOLDER"))
+        );
+
+        SubscriptionDiscount discount = new SubscriptionDiscount(
+                new BigDecimal("2.00"),
+                LocalDate.of(2027, 3, 29)
+        );
+
+        SubscriptionResponse subscription = new SubscriptionResponse(
+                12,
+                "UHD",
+                "ACTIVE",
+                null,
+                discount
+        );
+
+        when(this.repository.takeOutSubscription(7, "UHD"))
+                .thenReturn(subscription);
+
+        this.mockMvc.perform(
+                        post("/v1/subscriptions")
+                                .principal(authentication)
+                                .contentType(MediaType.APPLICATION_XML)
+                                .accept(MediaType.APPLICATION_XML)
+                                .content("<planRequest><plan>UHD</plan></planRequest>")
+                )
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/v1/subscriptions/12"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
+                .andExpect(xpath("/subscription/id").string("12"))
+                .andExpect(xpath("/subscription/plan").string("UHD"))
+                .andExpect(xpath("/subscription/status").string("ACTIVE"))
+                .andExpect(xpath("/subscription/discount/amount").number(2.0))
+                .andExpect(xpath("/subscription/discount/validUntil").string("2027-03-29"));
+
+        verify(this.repository).takeOutSubscription(7, "UHD");
+    }
+
 }

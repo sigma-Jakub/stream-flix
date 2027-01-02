@@ -2,6 +2,7 @@ package com.streamflix.api.subscription;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -35,6 +36,17 @@ public class SubscriptionRepository
                 this::mapSubscription,
                 accountId,
                 subscriptionId,
+                plan
+        );
+    }
+
+    // takes out a paid subscription and returns the new subscription from the procedure
+    public SubscriptionResponse takeOutSubscription(int accountId, String plan)
+    {
+        return this.jdbcTemplate.queryForObject(
+                "CALL sp_take_out_subscription(?, ?)",
+                this::mapSubscription,
+                accountId,
                 plan
         );
     }

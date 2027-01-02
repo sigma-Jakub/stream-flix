@@ -20,7 +20,7 @@ public class SubscriptionService
     }
 
     // lists the available subscription plans
-    @Transactional (readOnly = true)
+    @Transactional(readOnly = true)
     public Page<PlanResponse> listPlans(int page, int size)
     {
         List<PlanResponse> plans = this.subscriptionRepository.findPlans(page, size);
@@ -30,7 +30,7 @@ public class SubscriptionService
     }
 
     // lists the logged-in account's subscriptions (including trial)
-    @Transactional (readOnly = true)
+    @Transactional(readOnly = true)
     public Page<SubscriptionResponse> listSubscriptions(int accountId, int page, int size)
     {
         List<SubscriptionResponse> subscriptions = this.subscriptionRepository.findByAccountId(accountId, page, size);
@@ -62,5 +62,11 @@ public class SubscriptionService
     public SubscriptionResponse changeSubscription(int accountId, int subscriptionId, String plan)
     {
         return this.subscriptionRepository.changeSubscription(accountId, subscriptionId, plan);
+    }
+
+    // takes out a paid subscription and returns the new subscription
+    public SubscriptionResponse takeOutSubscription(int accountId, String plan)
+    {
+        return this.subscriptionRepository.takeOutSubscription(accountId, plan);
     }
 }

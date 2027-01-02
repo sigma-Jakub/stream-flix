@@ -1,5 +1,7 @@
 package com.streamflix.api.subscription;
 
+import java.net.URI;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -75,6 +77,24 @@ public class SubscriptionController {
         return ResponseEntity.ok(subscription);
     }
 
+    // U4: take out a paid subscription (and apply invitation discount if eligible)
+    @PostMapping(
+            consumes = {"application/json", "application/xml"},
+            produces = {"application/json", "application/xml"}
+    )
+    public ResponseEntity<SubscriptionResponse> createSubscription(
+            @Valid @RequestBody PlanRequest request,
+            Authentication authentication
+    )
+    {
+        int accountId = this.getAccountId(authentication);
+
+        SubscriptionResponse subscription = this.subscriptionService.takeOutSubscription(accountId, request.getPlan());
+
+        URI location = URI.create("/v1/subscriptions/" + subscription.getId());
+
+        return ResponseEntity.created(location).body(subscription);
+    }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> cancelSubscription(@PathVariable("id") int id, Authentication authentication)
