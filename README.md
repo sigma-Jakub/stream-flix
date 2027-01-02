@@ -25,8 +25,8 @@ downloaded. Run the same command again after pulling new code, so the images
 are rebuilt with the latest version.
 
 This does not update a database that already exists. If the new code changed
-anything in `database/init`, reset the database first (see
-[Reset the database](#reset-the-database)).
+anything in `database/init`, apply the relevant SQL update or use
+[Reset the database](#reset-the-database) for disposable test data.
 
 When everything is running, open http://localhost:3000
 
@@ -44,6 +44,26 @@ docker compose down
 
 This stops and removes the containers. The database data is kept.
 
+## Update an existing database for profiles
+
+For a database that already has the project schema and API user, start the
+containers as above, wait for the database to be healthy, then run this once
+from the repository root in PowerShell. This updates only the profile views,
+procedures and grants. It keeps existing accounts and profiles.
+
+```powershell
+Get-Content -Raw database/init/03_profiles.sql | docker compose exec -T db mariadb -uroot -proot streamflix
+```
+
+This uses the default local database credentials. Fresh databases already run
+this script during startup.
+
+Log in with a seeded account holder and open **Manage profiles**. Create a
+profile, edit it and reopen **Preferences** to check saved filters. The real
+API stores an optional image URL. Leaving it blank removes the image.
+Deleting a profile also removes its preferences, watch list and viewing
+history. Each account must keep its last profile.
+
 ## Reset the database
 
 ```powershell
@@ -56,11 +76,8 @@ next start, the scripts in `database/init` run again and build the database
 from scratch.
 
 The scripts in `database/init` only run when the database volume is empty.
-A database that already exists is never updated. So after pulling a change to
-these scripts (a new table, view, procedure or trigger), everyone has to reset
-the database once. Otherwise your local database still has the old version.
-
-Use it as well to get a clean database back, for example after testing.
+Rebuilding containers keeps the old database until you apply the relevant
+SQL updates or reset it. Only reset if you can discard all local data.
 
 ## Adding SQL scripts
 

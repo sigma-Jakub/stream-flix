@@ -68,6 +68,35 @@
       return '';
     }
 
+    // Age classifications are fixed. Reuse them across the list and forms.
+    let classifications = null;
+    async function getClassifications() {
+      if (!classifications) {
+        classifications = await readAll('/age-classifications');
+        classifications.sort(function (a, b) {
+          return a.minimumAge - b.minimumAge;
+        });
+      }
+      return classifications;
+    }
+
+    // Form choices use database IDs as values and human-readable labels.
+    async function profileOptions(includePreferences) {
+      const ages = await getClassifications();
+      const choices = { ages: ages };
+      if (includePreferences) {
+        const genres = await readAll('/genres');
+        const guides = await readAll('/viewing-guidelines');
+        choices.genres = genres.map(function (item) {
+          return [item.id, item.name];
+        });
+        choices.guidelines = guides.map(function (item) {
+          return [item.id, item.name];
+        });
+      }
+      return choices;
+    }
+
     async function request(operation, values = {}) {
       if (operation === 'login') {
         await api.login(values.email, values.password);
@@ -83,27 +112,72 @@
         if (profiles.length === 0) {
           return [];
         }
-        const classifications = await readAll('/age-classifications');
+        const ages = await getClassifications();
         return profiles.map(function (profile) {
-          return profileForScreen(profile, classifications);
+          return profileForScreen(profile, ages);
         });
       }
       if (operation === 'profile') {
         const profile = await api.request('/profiles/' + encodeURIComponent(values.id));
-        const classifications = await readAll('/age-classifications');
-        return profileForScreen(profile, classifications);
+        return profileForScreen(profile, await getClassifications());
+      }
+      if (operation === 'options') {
+        return profileOptions(values.preferences);
+      }
+      if (operation === 'saveProfile') {
+        let path = '/profiles';
+        let method = 'POST';
+        if (values.id) {
+          path += '/' + encodeURIComponent(values.id);
+          method = 'PUT';
+        }
+        const ages = await getClassifications();
+        const profile = await api.request(path, {
+          method: method,
+          body: {
+            name: values.name.trim(),
+            ageClassificationId: Number(values.age),
+            imageUrl: values.image.trim() || null
+          }
+        });
+        return profileForScreen(profile, ages);
+      }
+      if (operation === 'deleteProfile') {
+        return api.request('/profiles/' + encodeURIComponent(values.id), { method: 'DELETE' });
+      }
+      if (operation === 'preferences') {
+        const pref = await api.request('/profiles/' + encodeURIComponent(values.profileId) + '/preferences');
+        return {
+          genres: pref.genreIds,
+          type: pref.contentType === 'ALL' ? '' : pref.contentType.toLowerCase(),
+          minAge: pref.minAgeClassificationId,
+          maxAge: pref.maxAgeClassificationId,
+          excluded: pref.excludedGuidelineIds
+        };
+      }
+      if (operation === 'savePreferences') {
+        return api.request('/profiles/' + encodeURIComponent(values.profileId) + '/preferences', {
+          method: 'PUT',
+          body: {
+            genreIds: (values.genres || []).map(Number),
+            contentType: values.type ? values.type.toUpperCase() : 'ALL',
+            minAgeClassificationId: Number(values.minAge),
+            maxAgeClassificationId: Number(values.maxAge),
+            excludedGuidelineIds: (values.excluded || []).map(Number)
+          }
+        });
       }
       if (operation === 'linkInvitation') {
         return api.request('/invitations/' + encodeURIComponent(values.code) + '/acceptances', {
           method: 'POST'
         });
       }
-      const error = new Error('This screen is not connected to the API yet. Login and profile selection are connected.');
+      const error = new Error('This screen is not connected to the API yet. Login and profile management are connected.');
       error.code = 'NOT_CONNECTED';
       throw error;
     }
 
-    return { request: request, session: session, signOut: api.clearSession };
+    return { request: request, session: session, signOut: api.logout };
   }
 
   const library = { createClient: createClient };

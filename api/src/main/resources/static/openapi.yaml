@@ -315,6 +315,8 @@ paths:
             application/xml:
               schema:
                 $ref: '#/components/schemas/ProfilePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -482,7 +484,7 @@ paths:
                 $ref: '#/components/schemas/Preferences'
         '400':
           $ref: '#/components/responses/BadRequest'
-          description: The minimum classification is higher than the maximum, or an id is unknown.
+          description: Invalid or duplicate IDs, minimum above maximum, or maximum above the profile age.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2432,16 +2434,20 @@ components:
         name: profile
     ProfileInput:
       type: object
-      description: On PUT (P4), an omitted or null imageUrl removes the image.
+      description: On PUT (P4), an omitted or null imageUrl removes the image. Lowering the age caps both preference bounds at the new age.
       properties:
         name:
           type: string
+          minLength: 1
+          maxLength: 100
           description: Unique within the account
         ageClassificationId:
           $ref: '#/components/schemas/Id'
         imageUrl:
           oneOf:
           - type: string
+            maxLength: 2048
+            description: HTTP or HTTPS image URL or a root-relative path.
           - type: 'null'
       required:
       - name
@@ -2450,9 +2456,11 @@ components:
         name: profile
     Preferences:
       type: object
+      description: Defaults to both title types, no genre or guideline filters, and all ages up to the profile age.
       properties:
         genreIds:
           type: array
+          uniqueItems: true
           items:
             $ref: '#/components/schemas/Id'
             xml:
@@ -2469,6 +2477,7 @@ components:
           $ref: '#/components/schemas/Id'
         excludedGuidelineIds:
           type: array
+          uniqueItems: true
           items:
             $ref: '#/components/schemas/Id'
             xml:
